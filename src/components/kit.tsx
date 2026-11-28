@@ -150,12 +150,15 @@ export function RowAction({
   onClick,
   disabled,
   danger,
+  success,
   children,
 }: {
   label: string;
   onClick: () => void;
   disabled?: boolean;
   danger?: boolean;
+  /** Green, for a positive action such as ✓ done. */
+  success?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -168,7 +171,7 @@ export function RowAction({
           disabled={disabled}
           className={cn(
             "btn-ghost h-10 w-10 shrink-0 cursor-pointer p-0 text-lg disabled:cursor-default disabled:opacity-50",
-            danger ? "btn-ghost-danger" : "text-muted",
+            danger ? "btn-ghost-danger" : success ? "text-success" : "text-muted",
           )}
         >
           {children}
