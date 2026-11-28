@@ -2,26 +2,9 @@ import * as React from "react";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
-import {
-  IconAmbulance,
-  IconArrowBack,
-  IconBag,
-  IconChevronForward,
-  IconMinus,
-  IconPlus,
-  IconPulse,
-} from "@/components/Icons";
-import { fmtTime, type Activity, type Tag, type Target, type TargetKind } from "@/lib/app";
-
-/** Lifts toasts above a page's docked action bar (phones) while it is mounted. */
-export function useDockOffset(px: number) {
-  React.useEffect(() => {
-    document.documentElement.style.setProperty("--dock", `${px}px`);
-    return () => {
-      document.documentElement.style.removeProperty("--dock");
-    };
-  }, [px]);
-}
+import { ChoiceChip, ListRow } from "@/components/kit";
+import { IconAmbulance, IconArrowBack, IconBag, IconMinus, IconPlus, IconPulse } from "@/components/Icons";
+import { fmtStampDay, fmtTime, type Activity, type Tag, type Target, type TargetKind } from "@/lib/app";
 
 // ---- Layout ----------------------------------------------------------------
 
@@ -31,15 +14,17 @@ export function PageHeader({
   back,
   actions,
   children,
+  className,
 }: {
   kicker?: React.ReactNode;
   title: React.ReactNode;
   back?: string;
   actions?: React.ReactNode;
   children?: React.ReactNode;
+  className?: string;
 }) {
   return (
-    <header className="mb-5">
+    <header className={cn("mb-5", className)}>
       {back && (
         <Link to={back} className="btn-ghost -ms-2.5 mb-1 h-8 px-2.5 text-[13px]">
           <IconArrowBack className="text-base" />
@@ -67,9 +52,20 @@ export function SectionTitle({ children, action }: { children: React.ReactNode; 
   );
 }
 
-export function EmptyState({ title, body, icon }: { title: string; body?: string; icon?: React.ReactNode }) {
+/** `bare` drops the card frame — for empty results inside a sheet. */
+export function EmptyState({
+  title,
+  body,
+  icon,
+  bare = false,
+}: {
+  title: string;
+  body?: string;
+  icon?: React.ReactNode;
+  bare?: boolean;
+}) {
   return (
-    <div className="card flex flex-col items-center px-6 py-10 text-center">
+    <div className={cn("flex flex-col items-center px-6 py-10 text-center", !bare && "card")}>
       {icon && <div className="mb-3 text-3xl text-success">{icon}</div>}
       <p className="text-base font-extrabold">{title}</p>
       {body && <p className="mt-1 max-w-[32ch] text-sm text-muted">{body}</p>}
@@ -110,11 +106,20 @@ export const TAG_SWATCH: Record<string, string> = {
   slate: "#64748b",
 };
 
-export function TagChip({ tag, className }: { tag: Pick<Tag, "name" | "color">; className?: string }) {
+export function TagChip({
+  tag,
+  size = "md",
+  className,
+}: {
+  tag: Pick<Tag, "name" | "color">;
+  size?: "sm" | "md";
+  className?: string;
+}) {
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-md border-[1.5px] px-2 py-0.5 text-[12px] font-bold leading-tight",
+        "inline-flex items-center rounded-md border-[1.5px] py-0.5 font-bold leading-tight",
+        size === "sm" ? "px-1.5 text-[11px]" : "px-2 text-[12px]",
         TAG_STYLE[tag.color] ?? TAG_STYLE.slate,
         className,
       )}
@@ -139,22 +144,29 @@ export function TagPicker({
       {tags.map((t) => {
         const on = value.includes(t._id);
         return (
-          <button
+          <ChoiceChip
             key={t._id}
-            type="button"
-            aria-pressed={on}
+            selected={on}
             onClick={() => onChange(on ? value.filter((id) => id !== t._id) : [...value, t._id])}
-            className={cn(
-              "inline-flex h-[34px] cursor-pointer items-center gap-1.5 rounded-md border-[1.5px] px-3 text-[13px] font-bold transition-colors",
-              on ? "border-brand bg-tint text-brand" : "border-line bg-white text-muted hover:text-ink",
-            )}
           >
             <span className="h-2 w-2 rounded-full" style={{ background: TAG_SWATCH[t.color] }} />
             {t.name}
-          </button>
+          </ChoiceChip>
         );
       })}
     </div>
+  );
+}
+
+/** A row of small tag chips (lists). */
+export function TagChips({ tags }: { tags: Pick<Tag, "_id" | "name" | "color">[] }) {
+  if (!tags.length) return null;
+  return (
+    <span className="flex flex-wrap gap-1">
+      {tags.map((t) => (
+        <TagChip key={t._id} tag={t} size="sm" />
+      ))}
+    </span>
   );
 }
 
@@ -175,28 +187,26 @@ export function TargetIcon({ kind, className }: { kind: TargetKind; className?: 
 }
 
 export function CountBadge({ count, full = "מלא" }: { count: number; full?: string }) {
-  if (count === 0) return <Badge variant="success">{full}</Badge>;
+  if (count === 0) return <Badge variant="success" className="shrink-0">{full}</Badge>;
   return (
-    <Badge variant="danger">
+    <Badge variant="danger" className="shrink-0">
       <span className="num">{count}</span> {count === 1 ? "חוסר" : "חוסרים"}
     </Badge>
   );
 }
 
+/** A record or driver kit in any list: tile, name, subtitle, shortage badge. */
 export function TargetRow({ target, sub }: { target: Target; sub?: React.ReactNode }) {
   return (
-    <Link
+    <ListRow
       to={`/r/${target.id}`}
-      className="flex min-h-[64px] items-center gap-3 px-4 py-2.5 transition-colors hover:bg-[#fff7f8] active:bg-paper"
-    >
-      <TargetIcon kind={target.kind} />
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-[15px] font-bold">{target.name}</p>
-        <p className="truncate text-xs text-muted">{sub ?? (target.station || "ללא שיוך")}</p>
-      </div>
-      <CountBadge count={target.shortages.length} full={target.kind === "driver" ? "התיק מלא" : "מלא"} />
-      <IconChevronForward className="shrink-0 text-base text-muted" />
-    </Link>
+      compact
+      chevron
+      leading={<TargetIcon kind={target.kind} />}
+      title={target.name}
+      meta={sub ?? (target.station || "ללא שיוך")}
+      trailing={<CountBadge count={target.shortages.length} full={target.kind === "driver" ? "התיק מלא" : "מלא"} />}
+    />
   );
 }
 
@@ -270,27 +280,52 @@ const ACTION_DOT: Record<Activity["action"], string> = {
   admin: "bg-[#64748b]",
 };
 
-export function ActivityRow({ a }: { a: Activity }) {
+/** Time, plus the day when the list has no day headings. Digits isolated, words not. */
+function Stamp({ ms, withDay }: { ms: number; withDay: boolean }) {
+  const day = fmtStampDay(ms);
+  return (
+    <time className="inline-flex gap-1">
+      {withDay && <span className={/\d/.test(day) ? "num" : undefined}>{day}</span>}
+      <span className="num">{fmtTime(ms)}</span>
+    </time>
+  );
+}
+
+/**
+ * One activity entry. History shows full rows under day headings (time only);
+ * `compact` rows (Home) are exactly 64px and carry the day in the stamp.
+ */
+export function ActivityRow({ a, compact = false }: { a: Activity; compact?: boolean }) {
   const where = [a.record_name, a.item_name, a.quantity ? `כמות ${a.quantity}` : ""]
     .filter(Boolean)
     .join(" · ");
   const showDetail =
     a.detail && !["פתיחת חוסר", "הושלם", "נמחק מהחוסרים הפעילים"].includes(a.detail);
+  // "2 → 3" reads backwards in RTL; flip the arrow so old→new reads right to left.
+  const detail = showDetail ? a.detail.replace(/→/g, "←") : "";
   return (
-    <li className="flex gap-3 px-4 py-3">
-      <span className={cn("mt-[7px] h-2 w-2 shrink-0 rounded-full", ACTION_DOT[a.action])} aria-hidden />
-      <div className="min-w-0 flex-1">
-        <p className="text-sm">
-          <span className="font-bold">{a.member_name}</span>{" "}
-          <span className="text-muted">{ACTION_LABEL[a.action]}</span>
-        </p>
-        <p className="mt-0.5 text-[13px] break-words">{where}</p>
-        {showDetail && (
-          // "2 → 3" reads backwards in RTL; flip the arrow so old→new reads right to left.
-          <p className="mt-0.5 text-xs break-words text-muted">{a.detail.replace(/→/g, "←")}</p>
-        )}
-      </div>
-      <time className="num shrink-0 pt-0.5 text-xs font-semibold text-muted">{fmtTime(a.at)}</time>
-    </li>
+    <ListRow
+      compact={compact}
+      marker={<span className={cn("h-2 w-2 rounded-full", ACTION_DOT[a.action])} aria-hidden />}
+      title={
+        <>
+          {a.member_name} <span className="font-normal text-muted">{ACTION_LABEL[a.action]}</span>
+        </>
+      }
+      aside={<Stamp ms={a.at} withDay={compact} />}
+      meta={
+        compact ? (
+          <>
+            <span className="text-ink">{where}</span>
+            {detail && ` · ${detail}`}
+          </>
+        ) : (
+          <>
+            <span className="block text-ink">{where}</span>
+            {detail && <span className="mt-0.5 block">{detail}</span>}
+          </>
+        )
+      }
+    />
   );
 }

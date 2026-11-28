@@ -103,11 +103,14 @@ export function fmtDay(ms: number, now = Date.now()) {
   return `${fmtWeekday(ms)} · ${d}`;
 }
 
-/** "היום 06:04", "אתמול 22:10", or "26.11.2026 06:04". */
-export function fmtWhen(ms: number, now = Date.now()) {
+/** Day part of a stamp: "היום", "אתמול", or "26.11". */
+export function fmtStampDay(ms: number, now = Date.now()) {
   const day = fmtDay(ms, now);
-  return `${day.includes("·") ? fmtDate(ms) : day} ${fmtTime(ms)}`;
+  return day.includes("·") ? fmtDate(ms).slice(0, 5) : day;
 }
+
+/** One stamp format everywhere: "היום 06:04", "אתמול 22:10", "26.11 06:04". */
+export const fmtWhen = (ms: number, now = Date.now()) => `${fmtStampDay(ms, now)} ${fmtTime(ms)}`;
 
 export function greeting(now = Date.now()) {
   const h = Number(hourFmt.format(now));

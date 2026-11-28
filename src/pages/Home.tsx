@@ -4,12 +4,13 @@ import { api } from "../../convex/_generated/api";
 import { useData } from "@/lib/data";
 import { byCountThenName, fmtDate, fmtWeekday, greeting } from "@/lib/app";
 import { Button } from "@/components/ui/button";
-import { ActivityRow, EmptyState, SectionTitle, TagChip, TargetRow } from "@/components/bits";
+import { ActivityRow, EmptyState, PageHeader, SectionTitle, TagChip, TargetRow } from "@/components/bits";
+import { ListCard } from "@/components/kit";
 import { IconAmbulance, IconBag, IconCheck, IconPulse, IconShare } from "@/components/Icons";
 
 export function HomePage() {
   const { me, targets, tags, records, drivers, shortages } = useData();
-  const recent = useQuery(api.activity.list, { limit: 5 });
+  const recent = useQuery(api.activity.list, { limit: 6 });
   const now = Date.now();
 
   const myRecords = targets.filter((t) => t.kind !== "driver").sort(byCountThenName);
@@ -29,28 +30,29 @@ export function HomePage() {
 
   return (
     <div className="space-y-7">
-      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-        <div className="min-w-0">
-          <p className="kicker mb-1 text-brand">
+      <PageHeader
+        className="mb-7"
+        kicker={
+          <>
             {fmtWeekday(now)} · <span className="num">{fmtDate(now)}</span>
-          </p>
-          <h1 className="text-[26px] md:text-3xl">
-            {greeting(now)}, {firstName}
-          </h1>
-        </div>
-        <div className="min-w-0 md:text-end">
-          <p className="kicker mb-1.5 text-muted">ההכשרות שלי</p>
-          {myTags.length ? (
-            <div className="flex flex-wrap gap-1.5 md:justify-end">
-              {myTags.map((t) => (
-                <TagChip key={t._id} tag={t} />
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-muted">עדיין לא הוגדרו הכשרות.</p>
-          )}
-        </div>
-      </header>
+          </>
+        }
+        title={`${greeting(now)}, ${firstName}`}
+        actions={
+          <div className="min-w-0 md:text-end">
+            <p className="kicker mb-1.5 text-muted">ההכשרות שלי</p>
+            {myTags.length ? (
+              <div className="flex flex-wrap gap-1.5 md:justify-end">
+                {myTags.map((t) => (
+                  <TagChip key={t._id} tag={t} />
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-muted">עדיין לא הוגדרו הכשרות.</p>
+            )}
+          </div>
+        }
+      />
 
       <section className="card overflow-hidden">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-4 p-5">
@@ -59,7 +61,7 @@ export function HomePage() {
             <p className="mt-1 flex items-baseline gap-2">
               <span className="num text-5xl font-extrabold tracking-tight text-brand">{scopeCount}</span>
               <span className="text-sm font-semibold text-muted">
-                {scopeCount === 0 ? "הכל מלא" : `פריטים ב-${scopeTargets} רשומות`}
+                {scopeCount === 0 ? "הכל מלא" : `חוסרים ב-${scopeTargets} רשומות`}
               </span>
             </p>
           </div>
@@ -76,7 +78,7 @@ export function HomePage() {
             <Link
               key={s.label}
               to={s.to}
-              className="flex items-center gap-3 bg-white px-4 py-3 transition-colors hover:bg-[#fff7f8]"
+              className="flex items-center gap-3 bg-white px-4 py-3 transition-colors hover:bg-hover"
             >
               <s.icon className="shrink-0 text-xl text-muted" />
               <div className="min-w-0">
@@ -88,8 +90,9 @@ export function HomePage() {
         </div>
       </section>
 
+      {/* Two equal columns: same title row, cards stretched to the same height. */}
       <div className="grid grid-cols-1 gap-7 md:grid-cols-2">
-        <section>
+        <section className="flex flex-col">
           <SectionTitle
             action={
               <Link to="/records" className="btn-ghost h-8 text-brand">
@@ -99,50 +102,40 @@ export function HomePage() {
           >
             הרשומות שלי
           </SectionTitle>
-          {myRecords.length ? (
-            <div className="card divide-y-[1.5px] divide-line overflow-hidden">
-              {myRecords.slice(0, 6).map((t) => (
+          {myKit || myRecords.length ? (
+            <ListCard className="flex-1">
+              {myKit && <TargetRow target={myKit} sub="תיק הכונן שלי" />}
+              {myRecords.slice(0, myKit ? 5 : 6).map((t) => (
                 <TargetRow key={t.id} target={t} />
               ))}
-            </div>
+            </ListCard>
           ) : (
             <EmptyState title="אין רשומות משויכות" body="מנהל הצוות משייך רשומות לפי ההכשרות שלך." />
           )}
         </section>
 
-        <div className="space-y-7">
-          {myKit && (
-            <section>
-              <SectionTitle>תיק הכונן שלי</SectionTitle>
-              <div className="card overflow-hidden">
-                <TargetRow target={myKit} sub="ציוד אישי לכונן · קטלוג BLS" />
-              </div>
-            </section>
+        <section className="flex flex-col">
+          <SectionTitle
+            action={
+              <Link to="/history" className="btn-ghost h-8 text-brand">
+                כל ההיסטוריה
+              </Link>
+            }
+          >
+            פעילות אחרונה
+          </SectionTitle>
+          {recent === undefined ? (
+            <div className="card h-40 flex-1 animate-pulse" />
+          ) : recent.length ? (
+            <ListCard className="flex-1">
+              {recent.map((a) => (
+                <ActivityRow key={a._id} a={a} compact />
+              ))}
+            </ListCard>
+          ) : (
+            <EmptyState icon={<IconCheck />} title="אין עדיין פעילות" />
           )}
-
-          <section>
-            <SectionTitle
-              action={
-                <Link to="/history" className="btn-ghost h-8 text-brand">
-                  כל ההיסטוריה
-                </Link>
-              }
-            >
-              פעילות אחרונה
-            </SectionTitle>
-            {recent === undefined ? (
-              <div className="card h-40 animate-pulse" />
-            ) : recent.length ? (
-              <ul className="card divide-y-[1.5px] divide-line">
-                {recent.map((a) => (
-                  <ActivityRow key={a._id} a={a} />
-                ))}
-              </ul>
-            ) : (
-              <EmptyState icon={<IconCheck />} title="אין עדיין פעילות" />
-            )}
-          </section>
-        </div>
+        </section>
       </div>
     </div>
   );

@@ -4,26 +4,29 @@ import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { useData } from "@/lib/data";
-import { errorMessage, heCompare, normalize, type CatalogItem, type Snapshot, type Tag } from "@/lib/app";
+import { KIND_LABEL, errorMessage, heCompare, normalize, type CatalogItem, type Snapshot, type Tag } from "@/lib/app";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
 import { Sheet } from "@/components/Sheet";
+import { ListCard, ListRow, SearchField, Segmented, SwitchRow } from "@/components/kit";
 import {
+  CountBadge,
   EmptyState,
   PageHeader,
+  SectionTitle,
   TAG_COLORS,
   TAG_SWATCH,
   TagChip,
+  TagChips,
   TagPicker,
   TargetIcon,
   type TagColor,
 } from "@/components/bits";
-import { IconChevronForward, IconPlus, IconSearch, IconTrash } from "@/components/Icons";
+import { IconPlus, IconTrash } from "@/components/Icons";
 
 type Section = "members" | "tags" | "catalog" | "records";
 const SECTIONS: { value: Section; label: string }[] = [
@@ -49,42 +52,6 @@ export function AdminPage() {
 
 // ---- Shared bits -----------------------------------------------------------
 
-function Segmented<T extends string>({
-  value,
-  onChange,
-  options,
-  className,
-}: {
-  value: T;
-  onChange: (v: T) => void;
-  options: { value: T; label: string }[];
-  className?: string;
-}) {
-  return (
-    <div
-      role="tablist"
-      className={cn("grid gap-1 rounded-lg border-[1.5px] border-line bg-white p-1", className)}
-      style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
-    >
-      {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          role="tab"
-          aria-selected={o.value === value}
-          onClick={() => onChange(o.value)}
-          className={cn(
-            "h-8 min-w-0 cursor-pointer truncate rounded-md px-1 text-[12px] font-bold transition-colors min-[360px]:text-[13px]",
-            o.value === value ? "bg-tint text-brand" : "text-muted hover:bg-paper-dark hover:text-ink",
-          )}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 function Field({ label, hint, htmlFor, children }: { label: string; hint?: string; htmlFor?: string; children: React.ReactNode }) {
   return (
     <div className="mb-4">
@@ -99,30 +66,16 @@ function Field({ label, hint, htmlFor, children }: { label: string; hint?: strin
 
 function SectionBar({ count, noun, onAdd, addLabel }: { count: number; noun: string; onAdd: () => void; addLabel: string }) {
   return (
-    <div className="mb-3 flex items-center justify-between gap-3">
-      <p className="text-sm text-muted">
-        <span className="num font-bold text-ink">{count}</span> {noun}
-      </p>
-      <Button variant="primary" onClick={onAdd}>
-        <IconPlus className="text-base" />
-        {addLabel}
-      </Button>
-    </div>
-  );
-}
-
-function RowButton({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
-  return (
-    <li>
-      <button
-        type="button"
-        onClick={onClick}
-        className="flex min-h-[60px] w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-start transition-colors hover:bg-[#fff7f8] active:bg-paper"
-      >
-        <div className="min-w-0 flex-1">{children}</div>
-        <IconChevronForward className="shrink-0 text-base text-muted" />
-      </button>
-    </li>
+    <SectionTitle
+      action={
+        <Button variant="primary" onClick={onAdd}>
+          <IconPlus className="text-base" />
+          {addLabel}
+        </Button>
+      }
+    >
+      {noun} · <span className="num">{count}</span>
+    </SectionTitle>
   );
 }
 
@@ -199,32 +152,26 @@ function MembersSection() {
   return (
     <section>
       <SectionBar count={members.length} noun="משתמשים" addLabel="משתמש חדש" onAdd={() => setEditing("new")} />
-      <SearchBox value={q} onChange={setQ} placeholder="חיפוש לפי שם או מייל…" />
-      <ul className="card divide-y-[1.5px] divide-line overflow-hidden">
-        {list.map((m) => (
-          <RowButton key={m._id} onClick={() => setEditing(m)}>
-            <div className="flex items-center gap-2">
-              <span className="truncate text-[15px] font-bold">{m.name}</span>
-              {m.linked ? (
-                <Badge variant="success">מחובר</Badge>
-              ) : (
-                <Badge variant="neutral">טרם התחבר</Badge>
-              )}
-            </div>
-            <p className="truncate text-xs text-muted">
-              <span className="num">{m.email}</span>
-            </p>
-            {m.tag_ids.length > 0 && (
-              <div className="mt-1.5 flex flex-wrap gap-1">
-                {m.tag_ids.map((id) => tagById.get(id)).filter(Boolean).map((t) => (
-                  <TagChip key={t!._id} tag={t!} className="px-1.5 text-[11px]" />
-                ))}
-              </div>
-            )}
-          </RowButton>
-        ))}
-      </ul>
-      {!list.length && <p className="py-6 text-center text-sm text-muted">לא נמצאו משתמשים.</p>}
+      <SearchField className="mb-3" value={q} onChange={setQ} placeholder="חיפוש לפי שם או מייל…" />
+      {list.length ? (
+        <ListCard>
+          {list.map((m) => (
+            <ListRow
+              key={m._id}
+              onClick={() => setEditing(m)}
+              chevron
+              title={m.name}
+              meta={<span className="num">{m.email}</span>}
+              extra={<TagChips tags={m.tag_ids.map((id) => tagById.get(id)).filter((t) => !!t)} />}
+              trailing={
+                m.linked ? <Badge variant="success">מחובר</Badge> : <Badge variant="neutral">טרם התחבר</Badge>
+              }
+            />
+          ))}
+        </ListCard>
+      ) : (
+        <EmptyState title="לא נמצאו משתמשים" body="נסו חיפוש אחר." />
+      )}
       <MemberSheet member={editing} tags={tags} onClose={() => setEditing(null)} />
     </section>
   );
@@ -308,23 +255,33 @@ function TagsSection() {
   return (
     <section>
       <SectionBar count={tags.length} noun="הכשרות" addLabel="הכשרה חדשה" onAdd={() => setEditing("new")} />
-      <ul className="card divide-y-[1.5px] divide-line overflow-hidden">
-        {tags.map((t) => {
-          const count = members.filter((m) => m.tag_ids.includes(t._id)).length;
-          return (
-            <RowButton key={t._id} onClick={() => setEditing(t)}>
-              <div className="flex flex-wrap items-center gap-2">
-                <TagChip tag={t} />
-                {t.is_admin && <Badge variant="outline">הרשאת מנהל</Badge>}
-                {t.is_driver && <Badge variant="outline">תיק כונן</Badge>}
-              </div>
-              <p className="mt-1 text-xs text-muted">
-                <span className="num">{count}</span> משתמשים
-              </p>
-            </RowButton>
-          );
-        })}
-      </ul>
+      {tags.length ? (
+        <ListCard>
+          {tags.map((t) => (
+            <ListRow
+              key={t._id}
+              onClick={() => setEditing(t)}
+              chevron
+              title={<TagChip tag={t} />}
+              meta={
+                <>
+                  <span className="num">{members.filter((m) => m.tag_ids.includes(t._id)).length}</span> משתמשים
+                </>
+              }
+              trailing={
+                (t.is_admin || t.is_driver) && (
+                  <span className="flex shrink-0 flex-wrap justify-end gap-1">
+                    {t.is_admin && <Badge variant="outline">הרשאת מנהל</Badge>}
+                    {t.is_driver && <Badge variant="outline">תיק כונן</Badge>}
+                  </span>
+                )
+              }
+            />
+          ))}
+        </ListCard>
+      ) : (
+        <EmptyState title="אין הכשרות" body="הוסיפו הכשרה כדי לשייך אנשים לרשומות." />
+      )}
       <TagSheet tag={editing} onClose={() => setEditing(null)} />
     </section>
   );
@@ -400,22 +357,20 @@ function TagSheet({ tag, onClose }: { tag: Tag | "new" | null; onClose: () => vo
             {name && <TagChip tag={{ name, color }} className="ms-2" />}
           </div>
         </Field>
-        <div className="card divide-y-[1.5px] divide-line">
-          <label className="flex cursor-pointer items-center justify-between gap-4 px-4 py-3">
-            <span>
-              <span className="block text-sm font-bold">הרשאת מנהל</span>
-              <span className="block text-xs text-muted">גישה לכל הרשומות ולמסך הניהול</span>
-            </span>
-            <Switch checked={isAdmin} onCheckedChange={setIsAdmin} />
-          </label>
-          <label className="flex cursor-pointer items-center justify-between gap-4 px-4 py-3">
-            <span>
-              <span className="block text-sm font-bold">כונן</span>
-              <span className="block text-xs text-muted">תיק אישי נוצר אוטומטית לכל בעל ההכשרה</span>
-            </span>
-            <Switch checked={isDriver} onCheckedChange={setIsDriver} />
-          </label>
-        </div>
+        <ListCard>
+          <SwitchRow
+            title="הרשאת מנהל"
+            hint="גישה לכל הרשומות ולמסך הניהול"
+            checked={isAdmin}
+            onCheckedChange={setIsAdmin}
+          />
+          <SwitchRow
+            title="כונן"
+            hint="תיק אישי נוצר אוטומטית לכל בעל ההכשרה"
+            checked={isDriver}
+            onCheckedChange={setIsDriver}
+          />
+        </ListCard>
       </form>
     </Sheet>
   );
@@ -443,18 +398,19 @@ function CatalogSection() {
         className="mb-4"
       />
       <SectionBar count={inCat.length} noun="פריטים" addLabel="פריט חדש" onAdd={() => setEditing("new")} />
-      <SearchBox value={q} onChange={setQ} placeholder="חיפוש פריט…" />
+      <SearchField className="mb-3" value={q} onChange={setQ} placeholder="חיפוש פריט…" />
       {list.length ? (
-        <ul className="card divide-y-[1.5px] divide-line overflow-hidden">
+        <ListCard>
           {list.map((c) => (
-            <RowButton key={c._id} onClick={() => setEditing(c)}>
-              <p className="text-[15px] font-bold">{c.name}</p>
-              {(c.unit || c.note) && (
-                <p className="truncate text-xs text-muted">{[c.unit, c.note].filter(Boolean).join(" · ")}</p>
-              )}
-            </RowButton>
+            <ListRow
+              key={c._id}
+              onClick={() => setEditing(c)}
+              chevron
+              title={c.name}
+              meta={[c.unit, c.note].filter(Boolean).join(" · ") || undefined}
+            />
           ))}
-        </ul>
+        </ListCard>
       ) : (
         <EmptyState title="אין פריטים" body={q ? "נסו חיפוש אחר." : "הוסיפו את הפריט הראשון לקטלוג."} />
       )}
@@ -522,6 +478,7 @@ function CatalogSheet({
         </Field>
         <Field label="קטלוג">
           <Segmented
+            kind="radio"
             value={category}
             onChange={setCategory}
             options={[
@@ -548,35 +505,34 @@ type RecordDoc = Snapshot["records"][number];
 function RecordsSection() {
   const { records, tags, targetById } = useData();
   const [editing, setEditing] = React.useState<RecordDoc | "new" | null>(null);
+  const [q, setQ] = React.useState("");
   const tagById = new Map(tags.map((t) => [t._id as string, t]));
-  const sorted = [...records].sort((a, b) => a.kind.localeCompare(b.kind) || heCompare(a.name, b.name));
+  const list = [...records]
+    .filter((r) => !q || normalize(`${r.name} ${r.station}`).includes(normalize(q)))
+    .sort((a, b) => a.kind.localeCompare(b.kind) || heCompare(a.name, b.name));
 
   return (
     <section>
       <SectionBar count={records.length} noun="רשומות" addLabel="רשומה חדשה" onAdd={() => setEditing("new")} />
-      <ul className="card divide-y-[1.5px] divide-line overflow-hidden">
-        {sorted.map((r) => (
-          <RowButton key={r._id} onClick={() => setEditing(r)}>
-            <div className="flex items-center gap-3">
-              <TargetIcon kind={r.kind} className="h-9 w-9 text-lg" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[15px] font-bold">{r.name}</p>
-                <p className="truncate text-xs text-muted">
-                  {r.kind === "als" ? "ALS" : "אמבולנס"} · {r.station || "ללא שיוך"} ·{" "}
-                  <span className="num">{targetById.get(r._id)?.shortages.length ?? 0}</span> חוסרים
-                </p>
-              </div>
-            </div>
-            {r.tag_ids.length > 0 && (
-              <div className="mt-1.5 flex flex-wrap gap-1">
-                {r.tag_ids.map((id) => tagById.get(id)).filter(Boolean).map((t) => (
-                  <TagChip key={t!._id} tag={t!} className="px-1.5 text-[11px]" />
-                ))}
-              </div>
-            )}
-          </RowButton>
-        ))}
-      </ul>
+      <SearchField className="mb-3" value={q} onChange={setQ} placeholder="חיפוש לפי שם או תחנה…" />
+      {list.length ? (
+        <ListCard>
+          {list.map((r) => (
+            <ListRow
+              key={r._id}
+              onClick={() => setEditing(r)}
+              chevron
+              leading={<TargetIcon kind={r.kind} />}
+              title={r.name}
+              meta={`${KIND_LABEL[r.kind]} · ${r.station || "ללא שיוך"}`}
+              extra={<TagChips tags={r.tag_ids.map((id) => tagById.get(id)).filter((t) => !!t)} />}
+              trailing={<CountBadge count={targetById.get(r._id)?.shortages.length ?? 0} />}
+            />
+          ))}
+        </ListCard>
+      ) : (
+        <EmptyState title="לא נמצאו רשומות" body={q ? "נסו חיפוש אחר." : "הוסיפו את הרשומה הראשונה."} />
+      )}
       <RecordSheet record={editing} tags={tags} onClose={() => setEditing(null)} />
     </section>
   );
@@ -635,6 +591,7 @@ function RecordSheet({ record, tags, onClose }: { record: RecordDoc | "new" | nu
         </Field>
         <Field label="סוג" hint={existing ? "אי אפשר לשנות סוג כשיש ברשומה חוסרים פעילים." : undefined}>
           <Segmented
+            kind="radio"
             value={kind}
             onChange={setKind}
             options={[
@@ -654,21 +611,5 @@ function RecordSheet({ record, tags, onClose }: { record: RecordDoc | "new" | nu
         </Field>
       </form>
     </Sheet>
-  );
-}
-
-function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
-  return (
-    <div className="relative mb-3">
-      <IconSearch className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-base text-muted" />
-      <input
-        className="input ps-9"
-        type="search"
-        placeholder={placeholder}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        aria-label="חיפוש"
-      />
-    </div>
   );
 }

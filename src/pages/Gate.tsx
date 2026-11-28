@@ -68,10 +68,9 @@ export function NotMemberScreen({ email, canClaim }: { email: string; canClaim: 
         <h2 className="text-lg">החשבון עדיין לא בצוות</h2>
         <p className="mt-1 text-sm text-muted">
           התחברת עם <span className="num font-bold text-ink">{email || "חשבון ללא מייל"}</span>. בקשו ממנהל
-          הצוות להוסיף את המייל הזה ב<b>ניהול ← משתמשים</b>, ואז רעננו את הדף.
+          הצוות להוסיף את המייל הזה ב<b>ניהול ← משתמשים</b>. המסך יתעדכן מעצמו ברגע שתתווספו.
         </p>
         <div className="mt-4 flex flex-wrap justify-center gap-2">
-          <Button onClick={() => window.location.reload()}>רענון</Button>
           <SignOutButton>
             <Button variant="ghost">התנתקות</Button>
           </SignOutButton>

@@ -35,6 +35,14 @@
   --color-danger-dark: #7f1d1d;
   --color-danger-tint: #fee2e2;
 
+  /* Hover wash for tappable rows (lighter than tint, so selection still reads). */
+  --color-hover: #fff7f8;
+  /* Amber "heads-up" — notes on shortages and the warn callout. */
+  --color-warn: #92400e;
+  --color-warn-tint: #fbf3da;
+  --color-warn-line: #e8c468;
+  --color-warn-ink: #4a3a0a;
+
   --color-code-bg: #1d1f27;
   --color-code-ink: #e8eaf0;
 
@@ -224,11 +232,11 @@ h1, h2, h3, h4 {
 
   /* Amber warning callout — reads correctly even on pink paper. */
   .callout-warn {
-    background: #fbf3da;
-    border: 1.5px solid #e8c468;
+    background: var(--color-warn-tint);
+    border: 1.5px solid var(--color-warn-line);
     border-radius: 8px;
     padding: 16px 20px;
-    color: #4a3a0a;
+    color: var(--color-warn-ink);
     font-size: 14px;
   }
 }

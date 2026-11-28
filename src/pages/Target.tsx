@@ -22,8 +22,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/toast";
 import { Sheet } from "@/components/Sheet";
-import { EmptyState, PageHeader, SectionTitle, Stepper, useDockOffset } from "@/components/bits";
-import { IconCheck, IconCopy, IconPlus, IconSearch, IconTrash } from "@/components/Icons";
+import { EmptyState, PageHeader, SectionTitle, Stepper } from "@/components/bits";
+import { DockBar, ListCard, ListRow, SearchField } from "@/components/kit";
+import { Callout } from "@/components/ui/callout";
+import { IconCheck, IconCopy, IconPlus, IconTrash } from "@/components/Icons";
 
 const isTouch = () => window.matchMedia?.("(pointer: coarse)").matches;
 
@@ -72,7 +74,6 @@ export function TargetPage() {
   const { toast } = useToast();
   const [adding, setAdding] = React.useState(false);
   const [editing, setEditing] = React.useState<Id<"shortages"> | null>(null);
-  useDockOffset(t ? 62 : 0);
 
   if (!t) {
     return (
@@ -137,7 +138,7 @@ export function TargetPage() {
           חוסרים פעילים · <span className="num">{t.shortages.length}</span>
         </SectionTitle>
         {shortages.length ? (
-          <ul className="card divide-y-[1.5px] divide-line overflow-hidden">
+          <ListCard>
             {shortages.map((s) => (
               <ShortageRow
                 key={s._id}
@@ -147,7 +148,7 @@ export function TargetPage() {
                 onComplete={() => actions.complete(s)}
               />
             ))}
-          </ul>
+          </ListCard>
         ) : (
           <EmptyState
             icon={<IconCheck />}
@@ -163,22 +164,18 @@ export function TargetPage() {
 
       <RecentCompleted target={t} />
 
-      {/* Docked actions in the thumb zone (phones). */}
-      <div className="fixed inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom))] z-30 border-t-[1.5px] border-line bg-paper/95 px-[18px] py-3 backdrop-blur-sm md:hidden">
-        <div className="mx-auto flex max-w-5xl gap-2">
-          <Button onClick={exportThis} disabled={!t.shortages.length} className={t.canEdit ? "" : "flex-1"}>
-            <IconCopy className="text-base" />
-            העתקה
+      <DockBar>
+        <Button onClick={exportThis} disabled={!t.shortages.length} className={t.canEdit ? "" : "flex-1"}>
+          <IconCopy className="text-base" />
+          העתקה
+        </Button>
+        {t.canEdit && (
+          <Button variant="primary" className="flex-1" onClick={() => setAdding(true)}>
+            <IconPlus className="text-base" />
+            הוספת חוסר
           </Button>
-          {t.canEdit && (
-            <Button variant="primary" className="flex-1" onClick={() => setAdding(true)}>
-              <IconPlus className="text-base" />
-              הוספת חוסר
-            </Button>
-          )}
-        </div>
-      </div>
-      <div className="h-16 md:hidden" aria-hidden />
+        )}
+      </DockBar>
 
       {t.canEdit && <AddShortageSheet open={adding} onOpenChange={setAdding} target={t} items={items} />}
       <EditShortageSheet
@@ -209,38 +206,30 @@ function ShortageRow({
   onComplete: () => void;
 }) {
   const [busy, setBusy] = React.useState(false);
-  const body = (
-    <>
+  const row = {
+    leading: (
       <span className="num flex h-10 min-w-10 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-line bg-paper px-2 text-lg font-extrabold">
         {s.quantity}
       </span>
-      <span className="min-w-0">
-        <span className="block text-[15px] leading-snug font-bold">{s.item_name}</span>
-        <span className="block truncate text-xs text-muted">
-          {s.note && <span className="font-semibold text-[#92400e]">{s.note} · </span>}
-          {s.created_by_name} · {fmtWhen(s.opened_at ?? s._creationTime)}
-        </span>
-      </span>
-    </>
-  );
+    ),
+    title: s.item_name,
+    meta: (
+      <>
+        {s.note && <span className="font-semibold text-warn">{s.note} · </span>}
+        {s.created_by_name} · {fmtWhen(s.opened_at ?? s._creationTime)}
+      </>
+    ),
+  };
+  if (!canEdit) return <ListRow {...row} />;
   return (
-    <li className="flex items-center gap-2 py-2.5 ps-4 pe-3">
-      {canEdit ? (
-        <button
-          type="button"
-          onClick={onEdit}
-          className="-my-1 flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-md py-1 text-start"
-          aria-label={`עריכת ${s.item_name}`}
-        >
-          {body}
-        </button>
-      ) : (
-        <div className="flex min-w-0 flex-1 items-center gap-3">{body}</div>
-      )}
-      {canEdit && (
+    <ListRow
+      {...row}
+      onClick={onEdit}
+      ariaLabel={`עריכת ${s.item_name}`}
+      action={
         <Button
           variant="secondary"
-          className="w-[42px] shrink-0 px-0 text-success"
+          className="w-[42px] px-0 text-success"
           aria-label={`סימון ${s.item_name} כהושלם`}
           title="סימון כהושלם"
           disabled={busy}
@@ -252,8 +241,8 @@ function ShortageRow({
         >
           <IconCheck className="text-lg" />
         </Button>
-      )}
-    </li>
+      }
+    />
   );
 }
 
@@ -422,9 +411,9 @@ function AddShortageSheet({
             </div>
             {existing ? (
               <>
-                <p className="mb-3 rounded-md bg-[#fbf3da] px-3 py-2 text-[13px] text-[#4a3a0a]">
+                <Callout variant="warn" className="mb-3 px-3 py-2 text-[13px]">
                   הפריט כבר מופיע ברשימת החוסרים עם כמות <b className="num">{existing.quantity}</b>. מה לעשות?
-                </p>
+                </Callout>
                 <div className="grid grid-cols-2 gap-2">
                   <Button
                     variant="primary"
@@ -488,19 +477,7 @@ function AddShortageSheet({
       }
     >
       <div className="sticky top-0 z-10 -mx-[18px] bg-white px-[18px] pb-2 md:-mx-5 md:px-5">
-        <div className="relative">
-          <IconSearch className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-base text-muted" />
-          <input
-            ref={searchRef}
-            className="input ps-9"
-            type="search"
-            placeholder="חיפוש פריט בקטלוג…"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            aria-label="חיפוש פריט"
-            enterKeyHint="search"
-          />
-        </div>
+        <SearchField ref={searchRef} value={q} onChange={setQ} placeholder="חיפוש פריט בקטלוג…" label="חיפוש פריט" />
       </div>
       {filtered.length ? (
         <ul className="space-y-1.5">
@@ -519,7 +496,7 @@ function AddShortageSheet({
                   }}
                   className={cn(
                     "flex min-h-[48px] w-full cursor-pointer items-center gap-3 rounded-md border-[1.5px] px-3 py-2 text-start transition-colors",
-                    isSel ? "border-brand bg-tint" : "border-line bg-white hover:bg-[#fff7f8]",
+                    isSel ? "border-brand bg-tint" : "border-line bg-white hover:bg-hover",
                   )}
                 >
                   <span className="min-w-0 flex-1">
@@ -541,11 +518,7 @@ function AddShortageSheet({
           })}
         </ul>
       ) : (
-        <p className="py-8 text-center text-sm text-muted">
-          לא נמצא פריט בשם הזה.
-          <br />
-          מנהל יכול להוסיף אותו לקטלוג.
-        </p>
+        <EmptyState bare title="לא נמצא פריט בשם הזה" body="מנהל יכול להוסיף אותו לקטלוג." />
       )}
     </Sheet>
   );
@@ -559,30 +532,32 @@ function RecentCompleted({ target }: { target: Target }) {
   if (!rows?.length) return null;
   return (
     <section className="mt-7">
-      <SectionTitle>הושלמו לאחרונה</SectionTitle>
-      <ul className="card divide-y-[1.5px] divide-line">
+      <SectionTitle
+        action={
+          <Link to="/history" className="btn-ghost h-8 text-brand">
+            כל ההיסטוריה
+          </Link>
+        }
+      >
+        הושלמו לאחרונה
+      </SectionTitle>
+      <ListCard>
         {rows.map((r) => (
-          <li key={r._id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
-            <IconCheck className="shrink-0 text-base text-success" />
-            <span className="min-w-0 flex-1">
-              <span className="font-semibold">{r.item_name}</span>
-              <span className="text-muted">
-                {" "}
-                · כמות <span className="num">{r.quantity}</span>
-              </span>
-              <span className="block truncate text-xs text-muted">
-                {r.completed_by_name}
-                {r.completed_at ? ` · ${fmtWhen(r.completed_at)}` : ""}
-              </span>
-            </span>
-          </li>
+          <ListRow
+            key={r._id}
+            marker={<IconCheck className="text-base text-success" />}
+            title={
+              <>
+                {r.item_name}{" "}
+                <span className="font-normal text-muted">
+                  · כמות <span className="num">{r.quantity}</span>
+                </span>
+              </>
+            }
+            meta={`${r.completed_by_name}${r.completed_at ? ` · ${fmtWhen(r.completed_at)}` : ""}`}
+          />
         ))}
-      </ul>
-      <p className="mt-2 text-center text-xs text-muted">
-        <Link to="/history" className="font-semibold text-brand">
-          כל ההיסטוריה
-        </Link>
-      </p>
+      </ListCard>
     </section>
   );
 }

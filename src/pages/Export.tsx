@@ -1,7 +1,6 @@
 import * as React from "react";
 import { useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
-import { cn } from "@/lib/utils";
 import { useData } from "@/lib/data";
 import {
   buildExportText,
@@ -12,16 +11,15 @@ import {
 } from "@/lib/app";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/toast";
-import { EmptyState, PageHeader, SectionTitle, TargetIcon, useDockOffset } from "@/components/bits";
+import { CountBadge, EmptyState, PageHeader, SectionTitle, TargetIcon } from "@/components/bits";
+import { DockBar, ListCard, ListRow, Segmented, SwitchRow } from "@/components/kit";
 import { IconCheck, IconCopy, IconShare } from "@/components/Icons";
 
 export function ExportPage() {
   const { targets } = useData();
   const logExport = useMutation(api.shortages.logExport);
   const { toast } = useToast();
-  useDockOffset(62);
 
   const withShortages = React.useMemo(
     () => targets.filter((t) => t.shortages.length).sort(byCountThenName),
@@ -70,27 +68,15 @@ export function ExportPage() {
         <div className="space-y-6">
           <section>
             <SectionTitle>פורמט</SectionTitle>
-            <div role="radiogroup" className="grid grid-cols-2 gap-1 rounded-lg border-[1.5px] border-line bg-white p-1">
-              {(
-                [
-                  ["byRecord", "לפי רשומה"],
-                  ["unified", 'סה"כ מאוחד'],
-                ] as const
-              ).map(([value, label]) => (
-                <button
-                  key={value}
-                  role="radio"
-                  aria-checked={mode === value}
-                  onClick={() => setMode(value)}
-                  className={cn(
-                    "h-8 cursor-pointer rounded-md text-[13px] font-bold transition-colors",
-                    mode === value ? "bg-tint text-brand" : "text-muted hover:bg-paper-dark hover:text-ink",
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <Segmented
+              kind="radio"
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: "byRecord", label: "לפי רשומה" },
+                { value: "unified", label: 'סה"כ מאוחד' },
+              ]}
+            />
           </section>
 
           <section>
@@ -111,14 +97,16 @@ export function ExportPage() {
             >
               רשומות · <span className="num">{chosen.length}</span>/<span className="num">{withShortages.length}</span>
             </SectionTitle>
-            <ul className="card divide-y-[1.5px] divide-line overflow-hidden">
-              {withShortages.map((t) => {
-                const on = !deselected.has(t.id);
-                return (
-                  <li key={t.id}>
-                    <label className="flex min-h-[56px] cursor-pointer items-center gap-3 px-4 py-2 hover:bg-[#fff7f8]">
+            <ListCard>
+              {withShortages.map((t) => (
+                <ListRow
+                  key={t.id}
+                  label
+                  compact
+                  leading={
+                    <>
                       <Checkbox
-                        checked={on}
+                        checked={!deselected.has(t.id)}
                         onCheckedChange={(v) =>
                           setDeselected((prev) => {
                             const next = new Set(prev);
@@ -128,19 +116,20 @@ export function ExportPage() {
                           })
                         }
                       />
-                      <TargetIcon kind={t.kind} className="h-8 w-8 text-base" />
-                      <span className="min-w-0 flex-1 truncate text-sm font-bold">{t.name}</span>
-                      <span className="num text-xs font-semibold text-muted">{t.shortages.length} פריטים</span>
-                    </label>
-                  </li>
-                );
-              })}
-            </ul>
+                      <TargetIcon kind={t.kind} />
+                    </>
+                  }
+                  title={t.name}
+                  meta={t.station || "ללא שיוך"}
+                  trailing={<CountBadge count={t.shortages.length} />}
+                />
+              ))}
+            </ListCard>
           </section>
 
           <section>
             <SectionTitle>שורת סיום</SectionTitle>
-            <div className="card divide-y-[1.5px] divide-line">
+            <ListCard>
               {(
                 [
                   ["date", "תאריך"],
@@ -148,22 +137,21 @@ export function ExportPage() {
                   ["count", "מספר רשומות"],
                 ] as const
               ).map(([key, label]) => (
-                <label key={key} className="flex h-12 cursor-pointer items-center justify-between px-4 text-sm font-semibold">
-                  {label}
-                  <Switch
-                    checked={footer[key]}
-                    onCheckedChange={(v) => setFooter((f) => ({ ...f, [key]: v }))}
-                  />
-                </label>
+                <SwitchRow
+                  key={key}
+                  title={label}
+                  checked={footer[key]}
+                  onCheckedChange={(v) => setFooter((f) => ({ ...f, [key]: v }))}
+                />
               ))}
-            </div>
+            </ListCard>
           </section>
         </div>
 
         <section className="md:sticky md:top-24 md:self-start">
           <SectionTitle>תצוגה מקדימה</SectionTitle>
           <div className="card overflow-hidden">
-            <div className="bg-[#e7f4e0] p-3">
+            <div className="bg-success-tint p-3">
               <div
                 dir="rtl"
                 className="ms-auto max-w-[92%] rounded-lg rounded-se-none bg-white px-3 py-2 text-[14px] leading-relaxed whitespace-pre-wrap shadow-[0_1px_0_rgba(0,0,0,0.08)]"
@@ -187,21 +175,18 @@ export function ExportPage() {
         </section>
       </div>
 
-      <div className="fixed inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom))] z-30 border-t-[1.5px] border-line bg-paper/95 px-[18px] py-3 backdrop-blur-sm md:hidden">
-        <div className="flex gap-2">
-          <Button className="flex-1" variant={canShare ? "secondary" : "primary"} onClick={copy} disabled={!text}>
-            <IconCopy className="text-base" />
-            העתקה
+      <DockBar>
+        <Button className="flex-1" variant={canShare ? "secondary" : "primary"} onClick={copy} disabled={!text}>
+          <IconCopy className="text-base" />
+          העתקה
+        </Button>
+        {canShare && (
+          <Button variant="primary" className="flex-1" onClick={share} disabled={!text}>
+            <IconShare className="text-base" />
+            שיתוף בוואטסאפ
           </Button>
-          {canShare && (
-            <Button variant="primary" className="flex-1" onClick={share} disabled={!text}>
-              <IconShare className="text-base" />
-              שיתוף בוואטסאפ
-            </Button>
-          )}
-        </div>
-      </div>
-      <div className="h-16 md:hidden" aria-hidden />
+        )}
+      </DockBar>
     </div>
   );
 }

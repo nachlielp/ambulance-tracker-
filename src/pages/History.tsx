@@ -4,7 +4,8 @@ import { api } from "../../convex/_generated/api";
 import { cn } from "@/lib/utils";
 import { fmtDay, type Activity } from "@/lib/app";
 import { Button } from "@/components/ui/button";
-import { ActivityRow, EmptyState, PageHeader } from "@/components/bits";
+import { ActivityRow, EmptyState, PageHeader, SectionTitle } from "@/components/bits";
+import { ChoiceChip, ListCard, StickyBar } from "@/components/kit";
 
 const FILTERS: { value: Activity["action"] | undefined; label: string }[] = [
   { value: undefined, label: "הכל" },
@@ -42,29 +43,22 @@ export function HistoryPage() {
     <div>
       <PageHeader kicker="מי עשה מה ומתי" title="היסטוריה" />
 
-      <div className="sticky top-[calc(56px+env(safe-area-inset-top))] z-30 -mx-[18px] mb-4 bg-paper/95 py-2 backdrop-blur-sm md:static md:mx-0 md:bg-transparent">
-        <div className="no-scrollbar flex gap-1.5 overflow-x-auto px-[18px] md:flex-wrap md:px-0">
-          {FILTERS.map((f) => {
-            const active = f.value === action;
-            return (
-              <button
-                key={f.label}
-                onClick={() => {
-                  setAction(f.value);
-                  setLimit(PAGE);
-                }}
-                aria-pressed={active}
-                className={cn(
-                  "h-[34px] shrink-0 cursor-pointer rounded-md border-[1.5px] px-3 text-[13px] font-bold transition-colors",
-                  active ? "border-brand bg-tint text-brand" : "border-line bg-white text-muted hover:text-ink",
-                )}
-              >
-                {f.label}
-              </button>
-            );
-          })}
+      <StickyBar>
+        <div className="no-scrollbar -mx-[18px] flex gap-1.5 overflow-x-auto px-[18px] md:mx-0 md:flex-wrap md:px-0">
+          {FILTERS.map((f) => (
+            <ChoiceChip
+              key={f.label}
+              selected={f.value === action}
+              onClick={() => {
+                setAction(f.value);
+                setLimit(PAGE);
+              }}
+            >
+              {f.label}
+            </ChoiceChip>
+          ))}
         </div>
-      </div>
+      </StickyBar>
 
       {shown === undefined ? (
         <div className="card h-64 animate-pulse" />
@@ -72,12 +66,12 @@ export function HistoryPage() {
         <div className={cn("space-y-5 transition-opacity", rows === undefined && "opacity-60")}>
           {groups.map((g) => (
             <section key={g.day}>
-              <h2 className="kicker mb-2 text-muted">{g.day}</h2>
-              <ul className="card divide-y-[1.5px] divide-line">
+              <SectionTitle>{g.day}</SectionTitle>
+              <ListCard>
                 {g.items.map((a) => (
                   <ActivityRow key={a._id} a={a} />
                 ))}
-              </ul>
+              </ListCard>
             </section>
           ))}
           {shown.length >= limit && limit < 300 && (
