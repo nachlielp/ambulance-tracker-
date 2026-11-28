@@ -7,6 +7,7 @@ import { ConvexReactClient } from "convex/react";
 import { BrowserRouter } from "react-router-dom";
 import { ToastProvider } from "@/components/ui/toast";
 import { ConfirmProvider } from "@/components/ui/confirm";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import "./index.css";
 import App from "./App.tsx";
 
@@ -87,7 +88,9 @@ createRoot(document.getElementById("root")!).render(
         <BrowserRouter>
           <ToastProvider>
             <ConfirmProvider>
-              <App />
+              <TooltipProvider delayDuration={300}>
+                <App />
+              </TooltipProvider>
             </ConfirmProvider>
           </ToastProvider>
         </BrowserRouter>

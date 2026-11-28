@@ -1,0 +1,59 @@
+import { test as base, expect, type Page } from "@playwright/test";
+import { setupClerkTestingToken } from "@clerk/testing/playwright";
+import { ConvexHttpClient } from "convex/browser";
+import { anyApi } from "convex/server";
+
+/** Unique fixture name, so parallel worktrees sharing the dev database never collide. */
+export const uniqueName = (ticket: string) => `e2e-${ticket}-${Math.random().toString(36).slice(2, 8)}`;
+
+export const DESKTOP = { width: 1280, height: 900 };
+export const PHONE = { width: 375, height: 812 };
+
+/**
+ * Creates fixtures straight through the Convex API as the signed-in test
+ * account and deletes whatever is left when the test ends, pass or fail.
+ * Assertions still go through the UI.
+ */
+class Backend {
+  private cleanups: (() => Promise<unknown>)[] = [];
+  constructor(private page: Page) {}
+
+  private async client() {
+    if (!this.page.url().startsWith("http")) await this.page.goto("/");
+    await this.page.waitForFunction(() => window.Clerk?.session);
+    const token = await this.page.evaluate(() => window.Clerk.session!.getToken({ template: "convex" }));
+    const client = new ConvexHttpClient(process.env.VITE_CONVEX_URL!);
+    client.setAuth(token!);
+    return client;
+  }
+
+  async createCatalogItem(fields: { name: string; category?: "bls" | "als"; unit?: string; note?: string }) {
+    const id: string = await (await this.client()).mutation(anyApi.admin.saveCatalogItem, {
+      category: "bls",
+      unit: "",
+      note: "",
+      ...fields,
+    });
+    // deleteCatalogItem is a no-op when the test already deleted it.
+    this.cleanups.push(async () => (await this.client()).mutation(anyApi.admin.deleteCatalogItem, { id }));
+    return id;
+  }
+
+  async cleanup() {
+    for (const fn of this.cleanups.reverse()) await fn().catch((e) => console.warn("e2e cleanup failed:", e));
+  }
+}
+
+export const test = base.extend<{ backend: Backend }>({
+  page: async ({ page }, provide) => {
+    await setupClerkTestingToken({ page });
+    await provide(page);
+  },
+  backend: async ({ page }, provide) => {
+    const backend = new Backend(page);
+    await provide(backend);
+    await backend.cleanup();
+  },
+});
+
+export { expect };

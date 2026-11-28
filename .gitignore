@@ -24,3 +24,8 @@ dist-ssr
 *.sw?
 .vercel
 .env*
+
+# Playwright
+e2e/.auth/
+test-results/
+playwright-report/

@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
 import { Sheet } from "@/components/Sheet";
-import { ListCard, ListRow, SearchField, Segmented, SwitchRow } from "@/components/kit";
+import { ListCard, ListRow, RowAction, SearchField, Segmented, SwitchRow } from "@/components/kit";
 import {
   CountBadge,
   EmptyState,
@@ -26,7 +26,7 @@ import {
   TargetIcon,
   type TagColor,
 } from "@/components/bits";
-import { IconPlus, IconTrash } from "@/components/Icons";
+import { IconPencil, IconPlus, IconTrash } from "@/components/Icons";
 
 type Section = "members" | "tags" | "catalog" | "records";
 const SECTIONS: { value: Section; label: string }[] = [
@@ -79,17 +79,28 @@ function SectionBar({ count, noun, onAdd, addLabel }: { count: number; noun: str
   );
 }
 
-/** Save / delete plumbing shared by every admin form sheet. */
-function useFormActions() {
+/** What else goes when an item is deleted. Shown in the confirm, from the row or the form. */
+const DELETE_WARNING = {
+  member: "גם תיק הכונן שלו והחוסרים הפעילים בו יימחקו.",
+  tag: "ההכשרה תוסר מכל המשתמשים והרשומות.",
+  catalog: "חוסרים קיימים של הפריט יישארו ברשימות עם שמו.",
+  record: "גם החוסרים הפעילים ברשומה יימחקו.",
+} as const;
+
+/**
+ * Save / confirm-then-delete plumbing with result toasts. The one copy used by
+ * every admin form sheet and by the desktop row buttons.
+ */
+function useAdminActions() {
   const { toast } = useToast();
   const confirm = useConfirm();
   const [busy, setBusy] = React.useState(false);
-  const run = async (fn: () => Promise<unknown>, done: string, close: () => void) => {
+  const run = async (fn: () => Promise<unknown>, done: string, close?: () => void) => {
     setBusy(true);
     try {
       await fn();
       toast(done, "success");
-      close();
+      close?.();
     } catch (err) {
       toast(errorMessage(err), "danger");
     } finally {
@@ -100,7 +111,7 @@ function useFormActions() {
     what: string,
     description: string,
     fn: () => Promise<unknown>,
-    close: () => void,
+    close?: () => void,
   ) => {
     const ok = await confirm({
       title: `למחוק את ${what}?`,
@@ -112,6 +123,30 @@ function useFormActions() {
     if (ok) await run(fn, "נמחק", close);
   };
   return { busy, run, remove };
+}
+
+/** Desktop row buttons for an admin list: ✏️ opens the item's form, 🗑 deletes it. */
+function AdminRowActions({
+  name,
+  busy,
+  onEdit,
+  onDelete,
+}: {
+  name: string;
+  busy: boolean;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <>
+      <RowAction label={`עריכת ${name}`} onClick={onEdit}>
+        <IconPencil />
+      </RowAction>
+      <RowAction label={`מחיקת ${name}`} onClick={onDelete} disabled={busy} danger>
+        <IconTrash />
+      </RowAction>
+    </>
+  );
 }
 
 function FormFooter({
@@ -180,7 +215,7 @@ function MembersSection() {
 function MemberSheet({ member, tags, onClose }: { member: Member | "new" | null; tags: Tag[]; onClose: () => void }) {
   const save = useMutation(api.admin.saveMember);
   const del = useMutation(api.admin.deleteMember);
-  const { busy, run, remove } = useFormActions();
+  const { busy, run, remove } = useAdminActions();
   const existing = member && member !== "new" ? member : null;
   const [name, setName] = React.useState("");
   const [email, setEmail] = React.useState("");
@@ -205,7 +240,7 @@ function MemberSheet({ member, tags, onClose }: { member: Member | "new" | null;
           onDelete={
             existing
               ? () =>
-                  remove(existing.name, "גם תיק הכונן שלו והחוסרים הפעילים בו יימחקו.", () => del({ id: existing._id }), onClose)
+                  remove(existing.name, DELETE_WARNING.member, () => del({ id: existing._id }), onClose)
               : undefined
           }
         />
@@ -290,7 +325,7 @@ function TagsSection() {
 function TagSheet({ tag, onClose }: { tag: Tag | "new" | null; onClose: () => void }) {
   const save = useMutation(api.admin.saveTag);
   const del = useMutation(api.admin.deleteTag);
-  const { busy, run, remove } = useFormActions();
+  const { busy, run, remove } = useAdminActions();
   const existing = tag && tag !== "new" ? tag : null;
   const [name, setName] = React.useState("");
   const [color, setColor] = React.useState<TagColor>("berry");
@@ -316,7 +351,7 @@ function TagSheet({ tag, onClose }: { tag: Tag | "new" | null; onClose: () => vo
           busy={busy}
           onDelete={
             existing
-              ? () => remove(existing.name, "ההכשרה תוסר מכל המשתמשים והרשומות.", () => del({ id: existing._id }), onClose)
+              ? () => remove(existing.name, DELETE_WARNING.tag, () => del({ id: existing._id }), onClose)
               : undefined
           }
         />
@@ -383,6 +418,8 @@ function CatalogSection() {
   const [category, setCategory] = React.useState<"bls" | "als">("bls");
   const [q, setQ] = React.useState("");
   const [editing, setEditing] = React.useState<CatalogItem | "new" | null>(null);
+  const del = useMutation(api.admin.deleteCatalogItem);
+  const { busy, remove } = useAdminActions();
   const inCat = catalog.filter((c) => c.category === category);
   const list = inCat.filter((c) => !q || normalize(`${c.name} ${c.note}`).includes(normalize(q)));
 
@@ -408,6 +445,14 @@ function CatalogSection() {
               chevron
               title={c.name}
               meta={[c.unit, c.note].filter(Boolean).join(" · ") || undefined}
+              desktopActions={
+                <AdminRowActions
+                  name={c.name}
+                  busy={busy}
+                  onEdit={() => setEditing(c)}
+                  onDelete={() => remove(c.name, DELETE_WARNING.catalog, () => del({ id: c._id }))}
+                />
+              }
             />
           ))}
         </ListCard>
@@ -430,7 +475,7 @@ function CatalogSheet({
 }) {
   const save = useMutation(api.admin.saveCatalogItem);
   const del = useMutation(api.admin.deleteCatalogItem);
-  const { busy, run, remove } = useFormActions();
+  const { busy, run, remove } = useAdminActions();
   const existing = item && item !== "new" ? item : null;
   const [name, setName] = React.useState("");
   const [category, setCategory] = React.useState<"bls" | "als">("bls");
@@ -456,7 +501,7 @@ function CatalogSheet({
           onDelete={
             existing
               ? () =>
-                  remove(existing.name, "חוסרים קיימים של הפריט יישארו ברשימות עם שמו.", () => del({ id: existing._id }), onClose)
+                  remove(existing.name, DELETE_WARNING.catalog, () => del({ id: existing._id }), onClose)
               : undefined
           }
         />
@@ -541,7 +586,7 @@ function RecordsSection() {
 function RecordSheet({ record, tags, onClose }: { record: RecordDoc | "new" | null; tags: Tag[]; onClose: () => void }) {
   const save = useMutation(api.admin.saveRecord);
   const del = useMutation(api.admin.deleteRecord);
-  const { busy, run, remove } = useFormActions();
+  const { busy, run, remove } = useAdminActions();
   const existing = record && record !== "new" ? record : null;
   const [name, setName] = React.useState("");
   const [kind, setKind] = React.useState<"ambulance" | "als">("ambulance");
@@ -569,7 +614,7 @@ function RecordSheet({ record, tags, onClose }: { record: RecordDoc | "new" | nu
           busy={busy}
           onDelete={
             existing
-              ? () => remove(existing.name, "גם החוסרים הפעילים ברשומה יימחקו.", () => del({ id: existing._id }), onClose)
+              ? () => remove(existing.name, DELETE_WARNING.record, () => del({ id: existing._id }), onClose)
               : undefined
           }
         />
