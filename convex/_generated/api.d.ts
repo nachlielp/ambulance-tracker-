@@ -11,6 +11,7 @@
 import type * as activity from "../activity.js";
 import type * as admin from "../admin.js";
 import type * as app from "../app.js";
+import type * as cutover from "../cutover.js";
 import type * as lib from "../lib.js";
 import type * as seed from "../seed.js";
 import type * as shortages from "../shortages.js";
@@ -25,6 +26,7 @@ declare const fullApi: ApiFromModules<{
   activity: typeof activity;
   admin: typeof admin;
   app: typeof app;
+  cutover: typeof cutover;
   lib: typeof lib;
   seed: typeof seed;
   shortages: typeof shortages;

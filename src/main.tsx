@@ -10,6 +10,14 @@ import { ConfirmProvider } from "@/components/ui/confirm";
 import "./index.css";
 import App from "./App.tsx";
 
+// The app moved from the Vercel address to amb.nachli.com, and Clerk's
+// production sign-in only works on the new domain. Done in the app rather
+// than as a server redirect: installed PWAs serve "/" from the service-worker
+// cache, so only code that runs in the page reaches them.
+if (location.hostname === "ambulance-tracker-sooty.vercel.app") {
+  location.replace(`https://amb.nachli.com${location.pathname}${location.search}${location.hash}`);
+}
+
 const convex = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL as string);
 
 // --- Service worker registration + auto-update loop -----------------------
