@@ -39,6 +39,39 @@ class Backend {
     return id;
   }
 
+  async createMember(fields: { name: string; email?: string; tag_ids?: string[] }) {
+    const id: string = await (await this.client()).mutation(anyApi.admin.saveMember, {
+      email: `${fields.name}@e2e.invalid`,
+      tag_ids: [],
+      ...fields,
+    });
+    this.cleanups.push(async () => (await this.client()).mutation(anyApi.admin.deleteMember, { id }));
+    return id;
+  }
+
+  async createTag(fields: { name: string; color?: string; is_admin?: boolean; is_driver?: boolean }) {
+    const id: string = await (await this.client()).mutation(anyApi.admin.saveTag, {
+      color: "sky",
+      is_admin: false,
+      is_driver: false,
+      ...fields,
+    });
+    this.cleanups.push(async () => (await this.client()).mutation(anyApi.admin.deleteTag, { id }));
+    return id;
+  }
+
+  async createRecord(fields: { name: string; kind?: "ambulance" | "als"; station?: string; tag_ids?: string[]; note?: string }) {
+    const id: string = await (await this.client()).mutation(anyApi.admin.saveRecord, {
+      kind: "ambulance",
+      station: "",
+      tag_ids: [],
+      note: "",
+      ...fields,
+    });
+    this.cleanups.push(async () => (await this.client()).mutation(anyApi.admin.deleteRecord, { id }));
+    return id;
+  }
+
   async cleanup() {
     for (const fn of this.cleanups.reverse()) await fn().catch((e) => console.warn("e2e cleanup failed:", e));
   }

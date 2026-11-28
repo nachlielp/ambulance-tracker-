@@ -181,6 +181,8 @@ function MembersSection() {
   const { members, tags } = useData();
   const [editing, setEditing] = React.useState<Member | "new" | null>(null);
   const [q, setQ] = React.useState("");
+  const del = useMutation(api.admin.deleteMember);
+  const { busy, remove } = useAdminActions();
   const list = members.filter((m) => !q || normalize(`${m.name} ${m.email}`).includes(normalize(q)));
   const tagById = new Map(tags.map((t) => [t._id as string, t]));
 
@@ -200,6 +202,14 @@ function MembersSection() {
               extra={<TagChips tags={m.tag_ids.map((id) => tagById.get(id)).filter((t) => !!t)} />}
               trailing={
                 m.linked ? <Badge variant="success">מחובר</Badge> : <Badge variant="neutral">טרם התחבר</Badge>
+              }
+              desktopActions={
+                <AdminRowActions
+                  name={m.name}
+                  busy={busy}
+                  onEdit={() => setEditing(m)}
+                  onDelete={() => remove(m.name, DELETE_WARNING.member, () => del({ id: m._id }))}
+                />
               }
             />
           ))}
@@ -287,6 +297,8 @@ function MemberSheet({ member, tags, onClose }: { member: Member | "new" | null;
 function TagsSection() {
   const { tags, members } = useData();
   const [editing, setEditing] = React.useState<Tag | "new" | null>(null);
+  const del = useMutation(api.admin.deleteTag);
+  const { busy, remove } = useAdminActions();
   return (
     <section>
       <SectionBar count={tags.length} noun="הכשרות" addLabel="הכשרה חדשה" onAdd={() => setEditing("new")} />
@@ -310,6 +322,14 @@ function TagsSection() {
                     {t.is_driver && <Badge variant="outline">תיק כונן</Badge>}
                   </span>
                 )
+              }
+              desktopActions={
+                <AdminRowActions
+                  name={t.name}
+                  busy={busy}
+                  onEdit={() => setEditing(t)}
+                  onDelete={() => remove(t.name, DELETE_WARNING.tag, () => del({ id: t._id }))}
+                />
               }
             />
           ))}
@@ -551,6 +571,8 @@ function RecordsSection() {
   const { records, tags, targetById } = useData();
   const [editing, setEditing] = React.useState<RecordDoc | "new" | null>(null);
   const [q, setQ] = React.useState("");
+  const del = useMutation(api.admin.deleteRecord);
+  const { busy, remove } = useAdminActions();
   const tagById = new Map(tags.map((t) => [t._id as string, t]));
   const list = [...records]
     .filter((r) => !q || normalize(`${r.name} ${r.station}`).includes(normalize(q)))
@@ -572,6 +594,14 @@ function RecordsSection() {
               meta={`${KIND_LABEL[r.kind]} · ${r.station || "ללא שיוך"}`}
               extra={<TagChips tags={r.tag_ids.map((id) => tagById.get(id)).filter((t) => !!t)} />}
               trailing={<CountBadge count={targetById.get(r._id)?.shortages.length ?? 0} />}
+              desktopActions={
+                <AdminRowActions
+                  name={r.name}
+                  busy={busy}
+                  onEdit={() => setEditing(r)}
+                  onDelete={() => remove(r.name, DELETE_WARNING.record, () => del({ id: r._id }))}
+                />
+              }
             />
           ))}
         </ListCard>
