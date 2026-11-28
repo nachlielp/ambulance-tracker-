@@ -5,6 +5,8 @@
  * Row rule: a leading *tile* (40px icon / quantity box / checkbox) is centered
  * vertically; a small *marker* (status dot, ✓) sits on the title's first line.
  * Every row is at least 64px tall; `compact` rows are exactly 64px.
+ * Rows carry data-ui tags so the consistency audit (convex-clerk-pwa
+ * scripts/ui-audit.mjs) can measure every list in the app.
  */
 import * as React from "react";
 import { Link } from "react-router-dom";
@@ -55,10 +57,15 @@ export function ListRow(props: ListRowProps) {
       <span className="flex items-center gap-3">
         {leading}
         <span className="flex min-w-0 flex-1 items-start gap-3">
-          {marker && <span className="flex h-5 shrink-0 items-center">{marker}</span>}
+          {marker && (
+            <span data-ui="row-marker" className="flex h-5 shrink-0 items-center">
+              {marker}
+            </span>
+          )}
           <span className="block min-w-0 flex-1">
             <span className="flex items-baseline gap-2">
               <span
+                data-ui="row-title"
                 className={cn(
                   "block min-w-0 flex-1 text-[15px] leading-5 font-bold",
                   compact ? "truncate" : "break-words",
@@ -70,6 +77,7 @@ export function ListRow(props: ListRowProps) {
             </span>
             {meta && (
               <span
+                data-ui="row-meta"
                 className={cn(
                   "mt-0.5 block text-xs leading-4 text-muted",
                   compact ? "truncate" : "break-words",
@@ -94,7 +102,7 @@ export function ListRow(props: ListRowProps) {
     interactive && "cursor-pointer transition-colors hover:bg-hover active:bg-paper",
   );
   return (
-    <li className={cn("flex items-center", className)}>
+    <li data-ui="row" data-compact={compact || undefined} className={cn("flex items-center", className)}>
       {props.to ? (
         <Link to={props.to} className={cls} aria-label={ariaLabel}>
           {body}
