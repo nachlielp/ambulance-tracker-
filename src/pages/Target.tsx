@@ -5,12 +5,15 @@ import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { useData } from "@/lib/data";
+import { useIsDesktop } from "@/lib/useIsDesktop";
+import { useKeepaliveMutation } from "@/lib/keepaliveMutation";
 import {
   KIND_LABEL,
   buildExportText,
   copyText,
   errorMessage,
   fmtWhen,
+  isShortageGone,
   normalize,
   type CatalogItem,
   type Shortage,
@@ -23,11 +26,16 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/toast";
 import { Sheet } from "@/components/Sheet";
 import { EmptyState, PageHeader, SectionTitle, Stepper } from "@/components/bits";
-import { DockBar, ListCard, ListRow, SearchField } from "@/components/kit";
+import { DockBar, ListCard, ListRow, RowAction, SearchField } from "@/components/kit";
 import { Callout } from "@/components/ui/callout";
 import { IconCheck, IconCopy, IconPlus, IconTrash } from "@/components/Icons";
 
-const isTouch = () => window.matchMedia?.("(pointer: coarse)").matches;
+/**
+ * A mouse or trackpad. Autofocusing a field on a touch screen pops up the
+ * keyboard, so it's keyed to the pointer, not the width: an iPad gets the
+ * desktop rows but no autofocus.
+ */
+const hasFinePointer = () => window.matchMedia?.("(pointer: fine)").matches ?? false;
 
 /** Complete / delete with an Undo toast instead of a confirm dialog. */
 function useShortageActions() {
@@ -146,6 +154,7 @@ export function TargetPage() {
                 canEdit={t.canEdit}
                 onEdit={() => setEditing(s._id)}
                 onComplete={() => actions.complete(s)}
+                onRemove={() => actions.remove(s)}
               />
             ))}
           </ListCard>
@@ -194,18 +203,123 @@ export function TargetPage() {
   );
 }
 
+/** Delay between the last −/+ click or keystroke and the quantity save. */
+const QUANTITY_SAVE_DELAY = 1000;
+
+/**
+ * A row's unsaved quantity. Each change restarts a 1s timer; when it fires,
+ * one "set" save goes out with the final value (one History entry). Only user
+ * input calls `change`: data arriving never schedules a save. While nothing is
+ * pending or in flight, `value` is the live saved quantity, so a teammate's
+ * change shows. A pending value is saved at once when the row unmounts, or
+ * over HTTP when the tab is closed or reloaded (`beforeunload` / `pagehide`).
+ * If a teammate deleted the shortage meanwhile, it is dropped without an error.
+ */
+function usePendingQuantity(s: Shortage) {
+  const setQuantity = useMutation(api.shortages.setQuantity);
+  const keepalive = useKeepaliveMutation(api.shortages.setQuantity);
+  const { toast } = useToast();
+  const [local, setLocal] = React.useState<number | null>(null);
+  const unsent = React.useRef<number | null>(null);
+  const timer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const inFlight = React.useRef(0);
+  const mounted = React.useRef(false);
+  const latest = React.useRef({ id: s._id, saved: s.quantity, setQuantity, keepaliveSave: keepalive.send, toast });
+  React.useLayoutEffect(() => {
+    latest.current = { id: s._id, saved: s.quantity, setQuantity, keepaliveSave: keepalive.send, toast };
+  });
+
+  /** Takes the pending value off the timer: the value to save, or null if there's nothing new. */
+  const take = React.useCallback(() => {
+    clearTimeout(timer.current);
+    const value = unsent.current;
+    unsent.current = null;
+    // Back where it started, as far as this client knows: the server would no-op too.
+    return value !== null && value !== latest.current.saved ? value : null;
+  }, []);
+
+  const flush = React.useCallback(async () => {
+    const value = take();
+    if (value !== null) {
+      const { id, setQuantity, toast } = latest.current;
+      inFlight.current++;
+      try {
+        await setQuantity({ id, quantity: value, mode: "set" });
+      } catch (err) {
+        if (!isShortageGone(err)) toast(errorMessage(err), "danger");
+      } finally {
+        inFlight.current--;
+      }
+    }
+    // Show the live (saved) quantity again, unless more is on its way.
+    if (mounted.current && unsent.current === null && !inFlight.current) setLocal(null);
+  }, [take]);
+
+  /** Tab closing or reloading: React never unmounts, so the pending value goes out over HTTP. */
+  const sendOnUnload = React.useCallback(() => {
+    const value = take();
+    if (value !== null) latest.current.keepaliveSave({ id: latest.current.id, quantity: value, mode: "set" });
+  }, [take]);
+
+  React.useEffect(() => {
+    mounted.current = true;
+    window.addEventListener("pagehide", sendOnUnload);
+    return () => {
+      mounted.current = false;
+      window.removeEventListener("pagehide", sendOnUnload);
+      void flush();
+    };
+  }, [sendOnUnload, flush]);
+
+  // Also on beforeunload, while a change is pending: Chromium drops a keepalive
+  // request sent from pagehide on reload, while Safari may skip beforeunload
+  // (whichever fires first sends it). Only while pending, because a
+  // beforeunload listener can keep the page out of Firefox's back/forward cache.
+  const pending = local !== null;
+  React.useEffect(() => {
+    if (!pending) return;
+    window.addEventListener("beforeunload", sendOnUnload);
+    return () => window.removeEventListener("beforeunload", sendOnUnload);
+  }, [pending, sendOnUnload]);
+
+  const change = (n: number) => {
+    setLocal(n);
+    unsent.current = n;
+    keepalive.prepare();
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => void flush(), QUANTITY_SAVE_DELAY);
+  };
+
+  return { value: local ?? s.quantity, change, flush };
+}
+
 function ShortageRow({
   s,
   canEdit,
   onEdit,
   onComplete,
+  onRemove,
 }: {
   s: Shortage;
   canEdit: boolean;
   onEdit: () => void;
-  onComplete: () => void;
+  onComplete: () => Promise<void>;
+  onRemove: () => Promise<void>;
 }) {
+  const desktop = useIsDesktop();
+  const quantity = usePendingQuantity(s);
   const [busy, setBusy] = React.useState(false);
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      // A quantity still waiting for its pause is saved first.
+      await quantity.flush();
+      await fn();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const row = {
     leading: (
       <span className="num flex h-10 min-w-10 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-line bg-paper px-2 text-lg font-extrabold">
@@ -221,26 +335,44 @@ function ShortageRow({
     ),
   };
   if (!canEdit) return <ListRow {...row} />;
+  const doneLabel = `סימון ${s.item_name} כהושלם`;
   return (
     <ListRow
       {...row}
+      // On desktop the stepper shows the quantity; no box beside it.
+      leading={desktop ? undefined : row.leading}
       onClick={onEdit}
       ariaLabel={`עריכת ${s.item_name}`}
+      desktopActions={
+        <>
+          <Stepper
+            size="row"
+            itemName={s.item_name}
+            value={quantity.value}
+            onChange={quantity.change}
+            disabled={busy}
+          />
+          <RowAction label={doneLabel} tone="success" disabled={busy} onClick={() => run(onComplete)}>
+            <IconCheck />
+          </RowAction>
+          <RowAction label={`מחיקת ${s.item_name}`} tone="danger" disabled={busy} onClick={() => run(onRemove)}>
+            <IconTrash />
+          </RowAction>
+        </>
+      }
       action={
-        <Button
-          variant="secondary"
-          className="w-[42px] px-0 text-success"
-          aria-label={`סימון ${s.item_name} כהושלם`}
-          title="סימון כהושלם"
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            await onComplete();
-            setBusy(false);
-          }}
-        >
-          <IconCheck className="text-lg" />
-        </Button>
+        desktop ? undefined : (
+          <Button
+            variant="secondary"
+            className="w-[42px] px-0 text-success"
+            aria-label={doneLabel}
+            title="סימון כהושלם"
+            disabled={busy}
+            onClick={() => run(onComplete)}
+          >
+            <IconCheck className="text-lg" />
+          </Button>
+        )
       }
     />
   );
@@ -379,7 +511,7 @@ function AddShortageSheet({
       await fn();
       toast(message, "success");
       reset();
-      if (!isTouch()) searchRef.current?.focus();
+      if (hasFinePointer()) searchRef.current?.focus();
     } catch (err) {
       toast(errorMessage(err), "danger");
     } finally {
@@ -398,7 +530,7 @@ function AddShortageSheet({
       description={`${target.name} · קטלוג ${target.category.toUpperCase()}`}
       onOpenAutoFocus={(e) => {
         e.preventDefault();
-        if (!isTouch()) searchRef.current?.focus();
+        if (hasFinePointer()) searchRef.current?.focus();
       }}
       className="md:h-[680px]"
       bodyClassName="pb-3"

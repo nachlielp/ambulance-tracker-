@@ -5,13 +5,18 @@
  * Row rule: a leading *tile* (40px icon / quantity box / checkbox) is centered
  * vertically; a small *marker* (status dot, ✓) sits on the title's first line.
  * Every row is at least 64px tall; `compact` rows are exactly 64px.
+ * Desktop (768px+) rows can carry their actions on the row (`desktopActions`);
+ * phones tap the row instead.
  * Rows carry data-ui tags so the consistency audit (convex-clerk-pwa
  * scripts/ui-audit.mjs) can measure every list in the app.
  */
 import * as React from "react";
 import { Link } from "react-router-dom";
+import { Slot } from "@radix-ui/react-slot";
 import { cn } from "@/lib/utils";
+import { useIsDesktop } from "@/lib/useIsDesktop";
 import { Switch } from "@/components/ui/switch";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { IconChevronForward, IconSearch } from "@/components/Icons";
 
 // ---- Lists -------------------------------------------------------------------
@@ -40,8 +45,13 @@ export type ListRowProps = RowTarget & {
   extra?: React.ReactNode;
   /** Inside the tappable area, vertically centered (badges, switches). */
   trailing?: React.ReactNode;
-  /** Separate control outside the tappable area (e.g. a ✓ button). */
+  /** Separate control outside the tappable area, on every screen (e.g. the phone ✓). */
   action?: React.ReactNode;
+  /**
+   * Row buttons shown on desktop only (768px+). While they show, the row body
+   * is inert (no link, click, hover or chevron); phones keep the tap target.
+   */
+  desktopActions?: React.ReactNode;
   chevron?: boolean;
   /** Exactly 64px, single-line title and meta. */
   compact?: boolean;
@@ -50,8 +60,12 @@ export type ListRowProps = RowTarget & {
 };
 
 export function ListRow(props: ListRowProps) {
-  const { leading, marker, title, aside, meta, extra, trailing, action, chevron, compact, ariaLabel, className } = props;
-  const interactive = !!(props.to || props.onClick || props.label);
+  const { leading, marker, title, aside, meta, extra, trailing, action, compact, ariaLabel, className } = props;
+  const isDesktop = useIsDesktop();
+  const actions = isDesktop && props.desktopActions ? props.desktopActions : null;
+  const target: RowTarget = actions ? {} : props;
+  const chevron = props.chevron && !actions;
+  const interactive = !!(target.to || target.onClick || target.label);
   const body = (
     <span className="flex min-w-0 flex-1 flex-col">
       <span className="flex items-center gap-3">
@@ -98,28 +112,98 @@ export function ListRow(props: ListRowProps) {
   const cls = cn(
     "flex min-w-0 flex-1 items-center gap-3 text-start",
     compact ? "h-16" : "min-h-16 py-3",
-    action ? "ps-4 pe-2" : "px-4",
+    action || actions ? "ps-4 pe-2" : "px-4",
     interactive && "cursor-pointer transition-colors hover:bg-hover active:bg-paper",
   );
   return (
     <li data-ui="row" data-compact={compact || undefined} className={cn("flex items-center", className)}>
-      {props.to ? (
-        <Link to={props.to} className={cls} aria-label={ariaLabel}>
+      {target.to ? (
+        <Link to={target.to} className={cls} aria-label={ariaLabel}>
           {body}
         </Link>
-      ) : props.onClick ? (
-        <button type="button" onClick={props.onClick} className={cls} aria-label={ariaLabel}>
+      ) : target.onClick ? (
+        <button type="button" onClick={target.onClick} className={cls} aria-label={ariaLabel}>
           {body}
         </button>
-      ) : props.label ? (
+      ) : target.label ? (
         <label className={cls} aria-label={ariaLabel}>
           {body}
         </label>
       ) : (
         <div className={cls}>{body}</div>
       )}
+      {actions && (
+        <div data-ui="row-actions" className="flex shrink-0 items-center gap-1 pe-3">
+          {actions}
+        </div>
+      )}
       {action && <div className="shrink-0 pe-3">{action}</div>}
     </li>
+  );
+}
+
+/**
+ * Names an icon-only button: `label` becomes the child's accessible name and,
+ * unless `tooltip` is false, its hover tooltip. The one place that pairs them.
+ */
+export function IconLabel({
+  label,
+  tooltip = true,
+  children,
+}: {
+  label: string;
+  tooltip?: boolean;
+  children: React.ReactElement;
+}) {
+  if (!tooltip) return <Slot aria-label={label}>{children}</Slot>;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild aria-label={label}>
+        {children}
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+const ROW_ACTION_TONE = {
+  neutral: "text-muted",
+  /** Green, for a positive action such as ✓ done. */
+  success: "text-success",
+  danger: "btn-ghost-danger",
+} as const;
+
+/**
+ * Icon-only row button (desktop row actions). `label` is the accessible name
+ * and the tooltip, and should name the item: "עריכת מסכת חמצן".
+ */
+export function RowAction({
+  label,
+  onClick,
+  disabled,
+  tone = "neutral",
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  tone?: keyof typeof ROW_ACTION_TONE;
+  children: React.ReactNode;
+}) {
+  return (
+    <IconLabel label={label}>
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={disabled}
+        className={cn(
+          "btn-ghost h-10 w-10 shrink-0 cursor-pointer p-0 text-lg disabled:cursor-default disabled:opacity-50",
+          ROW_ACTION_TONE[tone],
+        )}
+      >
+        {children}
+      </button>
+    </IconLabel>
   );
 }
 

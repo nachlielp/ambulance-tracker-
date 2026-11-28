@@ -1,5 +1,7 @@
 import * as React from "react";
+import { useSearchParams } from "react-router-dom";
 import { useMutation } from "convex/react";
+import type { FunctionArgs } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
@@ -12,7 +14,7 @@ import { Label } from "@/components/ui/label";
 import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
 import { Sheet } from "@/components/Sheet";
-import { ListCard, ListRow, SearchField, Segmented, SwitchRow } from "@/components/kit";
+import { ListCard, ListRow, RowAction, SearchField, Segmented, SwitchRow } from "@/components/kit";
 import {
   CountBadge,
   EmptyState,
@@ -26,7 +28,7 @@ import {
   TargetIcon,
   type TagColor,
 } from "@/components/bits";
-import { IconPlus, IconTrash } from "@/components/Icons";
+import { IconPencil, IconPlus, IconTrash } from "@/components/Icons";
 
 type Section = "members" | "tags" | "catalog" | "records";
 const SECTIONS: { value: Section; label: string }[] = [
@@ -37,11 +39,18 @@ const SECTIONS: { value: Section; label: string }[] = [
 ];
 
 export function AdminPage() {
-  const [section, setSection] = React.useState<Section>("members");
+  // The section lives in the URL (?section=tags) so a reload or a link lands on it.
+  const [params, setParams] = useSearchParams();
+  const section = SECTIONS.find((s) => s.value === params.get("section"))?.value ?? "members";
   return (
     <div>
       <PageHeader kicker="למנהלי הצוות" title="ניהול" />
-      <Segmented value={section} onChange={setSection} options={SECTIONS} className="mb-5" />
+      <Segmented
+        value={section}
+        onChange={(s) => setParams(s === "members" ? {} : { section: s }, { replace: true })}
+        options={SECTIONS}
+        className="mb-5"
+      />
       {section === "members" && <MembersSection />}
       {section === "tags" && <TagsSection />}
       {section === "catalog" && <CatalogSection />}
@@ -79,39 +88,77 @@ function SectionBar({ count, noun, onAdd, addLabel }: { count: number; noun: str
   );
 }
 
-/** Save / delete plumbing shared by every admin form sheet. */
-function useFormActions() {
+/**
+ * How each admin type is deleted, and what else goes with it. The warning
+ * shows in the confirm, from the row or the form.
+ */
+const DELETE = {
+  member: { mutation: api.admin.deleteMember, warning: "גם תיק הכונן שלו והחוסרים הפעילים בו יימחקו." },
+  tag: { mutation: api.admin.deleteTag, warning: "ההכשרה תוסר מכל המשתמשים והרשומות." },
+  catalog: { mutation: api.admin.deleteCatalogItem, warning: "חוסרים קיימים של הפריט יישארו ברשימות עם שמו." },
+  record: { mutation: api.admin.deleteRecord, warning: "גם החוסרים הפעילים ברשומה יימחקו." },
+} as const;
+type Kind = keyof typeof DELETE;
+type DeleteId<K extends Kind> = FunctionArgs<(typeof DELETE)[K]["mutation"]>["id"];
+
+/**
+ * Save / confirm-then-delete plumbing with result toasts for one admin type.
+ * The one copy used by its section's desktop row buttons and by its form sheet.
+ */
+function useAdminActions<K extends Kind>(kind: K) {
   const { toast } = useToast();
   const confirm = useConfirm();
+  // TypeScript can't narrow the mutation's args through the generic `kind`.
+  const del = useMutation(DELETE[kind].mutation) as (args: { id: DeleteId<K> }) => Promise<null>;
   const [busy, setBusy] = React.useState(false);
-  const run = async (fn: () => Promise<unknown>, done: string, close: () => void) => {
+  const run = async (fn: () => Promise<unknown>, done: string, close?: () => void) => {
     setBusy(true);
     try {
       await fn();
       toast(done, "success");
-      close();
+      close?.();
     } catch (err) {
       toast(errorMessage(err), "danger");
     } finally {
       setBusy(false);
     }
   };
-  const remove = async (
-    what: string,
-    description: string,
-    fn: () => Promise<unknown>,
-    close: () => void,
-  ) => {
+  /** Asks with the type's warning, then deletes `item`. */
+  const remove = async (item: { _id: DeleteId<K>; name: string }, close?: () => void) => {
     const ok = await confirm({
-      title: `למחוק את ${what}?`,
-      description,
+      title: `למחוק את ${item.name}?`,
+      description: DELETE[kind].warning,
       confirmText: "מחיקה",
       cancelText: "ביטול",
       variant: "danger",
     });
-    if (ok) await run(fn, "נמחק", close);
+    if (ok) await run(() => del({ id: item._id }), "נמחק", close);
   };
   return { busy, run, remove };
+}
+
+/** Desktop row buttons for an admin list: ✏️ opens the item's form, 🗑 deletes it. */
+function AdminRowActions({
+  name,
+  busy,
+  onEdit,
+  onDelete,
+}: {
+  name: string;
+  busy: boolean;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <>
+      <RowAction label={`עריכת ${name}`} onClick={onEdit}>
+        <IconPencil />
+      </RowAction>
+      <RowAction label={`מחיקת ${name}`} onClick={onDelete} disabled={busy} tone="danger">
+        <IconTrash />
+      </RowAction>
+    </>
+  );
 }
 
 function FormFooter({
@@ -146,6 +193,7 @@ function MembersSection() {
   const { members, tags } = useData();
   const [editing, setEditing] = React.useState<Member | "new" | null>(null);
   const [q, setQ] = React.useState("");
+  const { busy, remove } = useAdminActions("member");
   const list = members.filter((m) => !q || normalize(`${m.name} ${m.email}`).includes(normalize(q)));
   const tagById = new Map(tags.map((t) => [t._id as string, t]));
 
@@ -166,6 +214,14 @@ function MembersSection() {
               trailing={
                 m.linked ? <Badge variant="success">מחובר</Badge> : <Badge variant="neutral">טרם התחבר</Badge>
               }
+              desktopActions={
+                <AdminRowActions
+                  name={m.name}
+                  busy={busy}
+                  onEdit={() => setEditing(m)}
+                  onDelete={() => remove(m)}
+                />
+              }
             />
           ))}
         </ListCard>
@@ -179,8 +235,7 @@ function MembersSection() {
 
 function MemberSheet({ member, tags, onClose }: { member: Member | "new" | null; tags: Tag[]; onClose: () => void }) {
   const save = useMutation(api.admin.saveMember);
-  const del = useMutation(api.admin.deleteMember);
-  const { busy, run, remove } = useFormActions();
+  const { busy, run, remove } = useAdminActions("member");
   const existing = member && member !== "new" ? member : null;
   const [name, setName] = React.useState("");
   const [email, setEmail] = React.useState("");
@@ -204,8 +259,7 @@ function MemberSheet({ member, tags, onClose }: { member: Member | "new" | null;
           busy={busy}
           onDelete={
             existing
-              ? () =>
-                  remove(existing.name, "גם תיק הכונן שלו והחוסרים הפעילים בו יימחקו.", () => del({ id: existing._id }), onClose)
+              ? () => remove(existing, onClose)
               : undefined
           }
         />
@@ -252,6 +306,7 @@ function MemberSheet({ member, tags, onClose }: { member: Member | "new" | null;
 function TagsSection() {
   const { tags, members } = useData();
   const [editing, setEditing] = React.useState<Tag | "new" | null>(null);
+  const { busy, remove } = useAdminActions("tag");
   return (
     <section>
       <SectionBar count={tags.length} noun="הכשרות" addLabel="הכשרה חדשה" onAdd={() => setEditing("new")} />
@@ -276,6 +331,14 @@ function TagsSection() {
                   </span>
                 )
               }
+              desktopActions={
+                <AdminRowActions
+                  name={t.name}
+                  busy={busy}
+                  onEdit={() => setEditing(t)}
+                  onDelete={() => remove(t)}
+                />
+              }
             />
           ))}
         </ListCard>
@@ -289,8 +352,7 @@ function TagsSection() {
 
 function TagSheet({ tag, onClose }: { tag: Tag | "new" | null; onClose: () => void }) {
   const save = useMutation(api.admin.saveTag);
-  const del = useMutation(api.admin.deleteTag);
-  const { busy, run, remove } = useFormActions();
+  const { busy, run, remove } = useAdminActions("tag");
   const existing = tag && tag !== "new" ? tag : null;
   const [name, setName] = React.useState("");
   const [color, setColor] = React.useState<TagColor>("berry");
@@ -316,7 +378,7 @@ function TagSheet({ tag, onClose }: { tag: Tag | "new" | null; onClose: () => vo
           busy={busy}
           onDelete={
             existing
-              ? () => remove(existing.name, "ההכשרה תוסר מכל המשתמשים והרשומות.", () => del({ id: existing._id }), onClose)
+              ? () => remove(existing, onClose)
               : undefined
           }
         />
@@ -383,6 +445,7 @@ function CatalogSection() {
   const [category, setCategory] = React.useState<"bls" | "als">("bls");
   const [q, setQ] = React.useState("");
   const [editing, setEditing] = React.useState<CatalogItem | "new" | null>(null);
+  const { busy, remove } = useAdminActions("catalog");
   const inCat = catalog.filter((c) => c.category === category);
   const list = inCat.filter((c) => !q || normalize(`${c.name} ${c.note}`).includes(normalize(q)));
 
@@ -408,6 +471,14 @@ function CatalogSection() {
               chevron
               title={c.name}
               meta={[c.unit, c.note].filter(Boolean).join(" · ") || undefined}
+              desktopActions={
+                <AdminRowActions
+                  name={c.name}
+                  busy={busy}
+                  onEdit={() => setEditing(c)}
+                  onDelete={() => remove(c)}
+                />
+              }
             />
           ))}
         </ListCard>
@@ -429,8 +500,7 @@ function CatalogSheet({
   onClose: () => void;
 }) {
   const save = useMutation(api.admin.saveCatalogItem);
-  const del = useMutation(api.admin.deleteCatalogItem);
-  const { busy, run, remove } = useFormActions();
+  const { busy, run, remove } = useAdminActions("catalog");
   const existing = item && item !== "new" ? item : null;
   const [name, setName] = React.useState("");
   const [category, setCategory] = React.useState<"bls" | "als">("bls");
@@ -455,8 +525,7 @@ function CatalogSheet({
           busy={busy}
           onDelete={
             existing
-              ? () =>
-                  remove(existing.name, "חוסרים קיימים של הפריט יישארו ברשימות עם שמו.", () => del({ id: existing._id }), onClose)
+              ? () => remove(existing, onClose)
               : undefined
           }
         />
@@ -506,6 +575,7 @@ function RecordsSection() {
   const { records, tags, targetById } = useData();
   const [editing, setEditing] = React.useState<RecordDoc | "new" | null>(null);
   const [q, setQ] = React.useState("");
+  const { busy, remove } = useAdminActions("record");
   const tagById = new Map(tags.map((t) => [t._id as string, t]));
   const list = [...records]
     .filter((r) => !q || normalize(`${r.name} ${r.station}`).includes(normalize(q)))
@@ -527,6 +597,14 @@ function RecordsSection() {
               meta={`${KIND_LABEL[r.kind]} · ${r.station || "ללא שיוך"}`}
               extra={<TagChips tags={r.tag_ids.map((id) => tagById.get(id)).filter((t) => !!t)} />}
               trailing={<CountBadge count={targetById.get(r._id)?.shortages.length ?? 0} />}
+              desktopActions={
+                <AdminRowActions
+                  name={r.name}
+                  busy={busy}
+                  onEdit={() => setEditing(r)}
+                  onDelete={() => remove(r)}
+                />
+              }
             />
           ))}
         </ListCard>
@@ -540,8 +618,7 @@ function RecordsSection() {
 
 function RecordSheet({ record, tags, onClose }: { record: RecordDoc | "new" | null; tags: Tag[]; onClose: () => void }) {
   const save = useMutation(api.admin.saveRecord);
-  const del = useMutation(api.admin.deleteRecord);
-  const { busy, run, remove } = useFormActions();
+  const { busy, run, remove } = useAdminActions("record");
   const existing = record && record !== "new" ? record : null;
   const [name, setName] = React.useState("");
   const [kind, setKind] = React.useState<"ambulance" | "als">("ambulance");
@@ -569,7 +646,7 @@ function RecordSheet({ record, tags, onClose }: { record: RecordDoc | "new" | nu
           busy={busy}
           onDelete={
             existing
-              ? () => remove(existing.name, "גם החוסרים הפעילים ברשומה יימחקו.", () => del({ id: existing._id }), onClose)
+              ? () => remove(existing, onClose)
               : undefined
           }
         />

@@ -2,7 +2,7 @@ import * as React from "react";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
-import { ChoiceChip, ListRow } from "@/components/kit";
+import { ChoiceChip, IconLabel, ListRow } from "@/components/kit";
 import { IconAmbulance, IconArrowBack, IconBag, IconMinus, IconPlus, IconPulse } from "@/components/Icons";
 import { fmtStampDay, fmtTime, type Activity, type Tag, type Target, type TargetKind } from "@/lib/app";
 
@@ -212,50 +212,77 @@ export function TargetRow({ target, sub }: { target: Target; sub?: React.ReactNo
 
 // ---- Quantity stepper --------------------------------------------------------------
 
+/**
+ * Quantity −/+ with a typed field, kept within min–max. `size="row"` is the
+ * compact version that fits a 64px list row; `itemName` puts the item in the
+ * buttons' accessible names and tooltips ("הגדלת כמות מסכת חמצן").
+ * A cleared field stays empty while it has focus and calls `onChange` with
+ * nothing; leaving it shows `value` again.
+ */
 export function Stepper({
   value,
   onChange,
   min = 1,
   max = 999,
+  size = "default",
+  itemName,
+  disabled = false,
 }: {
   value: number;
   onChange: (n: number) => void;
   min?: number;
   max?: number;
+  size?: "default" | "row";
+  itemName?: string;
+  disabled?: boolean;
 }) {
+  const [cleared, setCleared] = React.useState(false);
   const clamp = (n: number) => Math.min(max, Math.max(min, Math.round(n) || min));
+  const row = size === "row";
+  const step = (delta: -1 | 1) => {
+    const label = itemName
+      ? `${delta < 0 ? "הקטנת כמות" : "הגדלת כמות"} ${itemName}`
+      : delta < 0
+        ? "הפחתה"
+        : "הוספה";
+    return (
+      <IconLabel label={label} tooltip={!!itemName}>
+        <button
+          type="button"
+          className={cn("btn btn-secondary px-0", row ? "h-9 w-9" : "w-[38px]")}
+          disabled={disabled || (delta < 0 ? value <= min : value >= max)}
+          onClick={() => {
+            setCleared(false);
+            onChange(clamp(value + delta));
+          }}
+        >
+          {delta < 0 ? <IconMinus className="text-base" /> : <IconPlus className="text-base" />}
+        </button>
+      </IconLabel>
+    );
+  };
   return (
-    <div className="inline-flex items-center gap-1.5" dir="ltr">
-      <button
-        type="button"
-        className="btn btn-secondary w-[38px] px-0"
-        aria-label="הפחתה"
-        disabled={value <= min}
-        onClick={() => onChange(clamp(value - 1))}
-      >
-        <IconMinus className="text-base" />
-      </button>
+    <div className={cn("inline-flex shrink-0 items-center", row ? "gap-1" : "gap-1.5")} dir="ltr">
+      {step(-1)}
       <input
-        className="input num w-[60px] px-1 text-center text-base font-extrabold"
+        className={cn(
+          "input num px-1 text-center font-extrabold",
+          row ? "h-9 w-[52px] text-[15px]" : "w-[60px] text-base",
+        )}
         inputMode="numeric"
         pattern="[0-9]*"
-        aria-label="כמות"
-        value={value}
+        aria-label={itemName ? `כמות ${itemName}` : "כמות"}
+        disabled={disabled}
+        value={cleared ? "" : value}
         onFocus={(e) => e.currentTarget.select()}
+        onBlur={() => setCleared(false)}
         onChange={(e) => {
-          const n = Number(e.target.value.replace(/\D/g, ""));
-          onChange(Number.isFinite(n) && n > 0 ? Math.min(max, n) : min);
+          const digits = e.target.value.replace(/\D/g, "");
+          setCleared(!digits);
+          if (digits) onChange(clamp(Number(digits)));
         }}
       />
-      <button
-        type="button"
-        className="btn btn-secondary w-[38px] px-0"
-        aria-label="הוספה"
-        disabled={value >= max}
-        onClick={() => onChange(clamp(value + 1))}
-      >
-        <IconPlus className="text-base" />
-      </button>
+      {step(1)}
     </div>
   );
 }
