@@ -2,6 +2,7 @@ import * as React from "react";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ChoiceChip, ListRow } from "@/components/kit";
 import { IconAmbulance, IconArrowBack, IconBag, IconMinus, IconPlus, IconPulse } from "@/components/Icons";
 import { fmtStampDay, fmtTime, type Activity, type Tag, type Target, type TargetKind } from "@/lib/app";
@@ -212,34 +213,60 @@ export function TargetRow({ target, sub }: { target: Target; sub?: React.ReactNo
 
 // ---- Quantity stepper --------------------------------------------------------------
 
+/**
+ * Quantity −/+ with a typed field, kept within min–max. `size="row"` is the
+ * compact version that fits a 64px list row; `itemName` puts the item in the
+ * buttons' accessible names ("הגדלת כמות מסכת חמצן").
+ */
 export function Stepper({
   value,
   onChange,
   min = 1,
   max = 999,
+  size = "default",
+  itemName,
 }: {
   value: number;
   onChange: (n: number) => void;
   min?: number;
   max?: number;
+  size?: "default" | "row";
+  itemName?: string;
 }) {
   const clamp = (n: number) => Math.min(max, Math.max(min, Math.round(n) || min));
-  return (
-    <div className="inline-flex items-center gap-1.5" dir="ltr">
+  const row = size === "row";
+  const step = (delta: -1 | 1) => {
+    const hint = delta < 0 ? "הקטנת כמות" : "הגדלת כמות";
+    const button = (
       <button
         type="button"
-        className="btn btn-secondary w-[38px] px-0"
-        aria-label="הפחתה"
-        disabled={value <= min}
-        onClick={() => onChange(clamp(value - 1))}
+        className={cn("btn btn-secondary px-0", row ? "h-9 w-9" : "w-[38px]")}
+        aria-label={itemName ? `${hint} ${itemName}` : delta < 0 ? "הפחתה" : "הוספה"}
+        disabled={delta < 0 ? value <= min : value >= max}
+        onClick={() => onChange(clamp(value + delta))}
       >
-        <IconMinus className="text-base" />
+        {delta < 0 ? <IconMinus className="text-base" /> : <IconPlus className="text-base" />}
       </button>
+    );
+    if (!itemName) return button;
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>{button}</TooltipTrigger>
+        <TooltipContent>{`${hint} ${itemName}`}</TooltipContent>
+      </Tooltip>
+    );
+  };
+  return (
+    <div className={cn("inline-flex shrink-0 items-center", row ? "gap-1" : "gap-1.5")} dir="ltr">
+      {step(-1)}
       <input
-        className="input num w-[60px] px-1 text-center text-base font-extrabold"
+        className={cn(
+          "input num px-1 text-center font-extrabold",
+          row ? "h-9 w-[52px] text-[15px]" : "w-[60px] text-base",
+        )}
         inputMode="numeric"
         pattern="[0-9]*"
-        aria-label="כמות"
+        aria-label={itemName ? `כמות ${itemName}` : "כמות"}
         value={value}
         onFocus={(e) => e.currentTarget.select()}
         onChange={(e) => {
@@ -247,15 +274,7 @@ export function Stepper({
           onChange(Number.isFinite(n) && n > 0 ? Math.min(max, n) : min);
         }}
       />
-      <button
-        type="button"
-        className="btn btn-secondary w-[38px] px-0"
-        aria-label="הוספה"
-        disabled={value >= max}
-        onClick={() => onChange(clamp(value + 1))}
-      >
-        <IconPlus className="text-base" />
-      </button>
+      {step(1)}
     </div>
   );
 }

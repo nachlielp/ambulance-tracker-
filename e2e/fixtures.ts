@@ -60,7 +60,7 @@ class Backend {
     return id;
   }
 
-  async createRecord(fields: { name: string; kind?: "ambulance" | "als"; station?: string; tag_ids?: string[]; note?: string }) {
+  async createRecord(fields: { name: string; kind?: "ambulance" | "als"; station?: string }) {
     const id: string = await (await this.client()).mutation(anyApi.admin.saveRecord, {
       kind: "ambulance",
       station: "",
@@ -68,8 +68,55 @@ class Backend {
       note: "",
       ...fields,
     });
+    // deleteRecord also deletes the record's active shortages.
     this.cleanups.push(async () => (await this.client()).mutation(anyApi.admin.deleteRecord, { id }));
     return id;
+  }
+
+  /**
+   * A record (ambulance) holding one active shortage of a new BLS catalog item.
+   * Returns the record id and the item's name, which is unique per test.
+   */
+  async createRecordWithShortage(ticket: string, { quantity = 1, note = "" } = {}) {
+    const itemName = uniqueName(ticket);
+    const recordName = uniqueName(ticket);
+    const item_id = await this.createCatalogItem({ name: itemName });
+    const record_id = await this.createRecord({ name: recordName });
+    const shortageId: string = await (await this.client()).mutation(anyApi.shortages.add, {
+      record_kind: "ambulance",
+      record_id,
+      item_id,
+      quantity,
+      note,
+    });
+    return { recordId: record_id, recordName, itemName, shortageId };
+  }
+
+  /** A teammate's quantity change, made outside the page under test. */
+  async setShortageQuantity(id: string, quantity: number) {
+    await (await this.client()).mutation(anyApi.shortages.setQuantity, { id, quantity, mode: "set" });
+  }
+
+  /** The signed-in account's data snapshot, as the app sees it. */
+  async snapshot() {
+    return (await this.client()).query(anyApi.app.snapshot, {});
+  }
+
+  /**
+   * Another member's driver kit that has an active shortage: the one target
+   * the test account (an admin) can view but not edit. Shortages there can
+   * only be added by the kit's owner, so this reads existing dev data and
+   * returns null if there is none.
+   */
+  async readOnlyKitWithShortage(): Promise<{ id: string; itemName: string } | null> {
+    const snap = await this.snapshot();
+    if (!snap) return null;
+    for (const kit of snap.drivers) {
+      if (kit.member_id === snap.me.member_id) continue;
+      const shortage = snap.shortages.find((s: { record_id: string }) => s.record_id === kit._id);
+      if (shortage) return { id: kit._id, itemName: shortage.item_name };
+    }
+    return null;
   }
 
   async cleanup() {
