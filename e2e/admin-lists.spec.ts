@@ -137,3 +137,22 @@ for (const s of SECTIONS) {
     });
   });
 }
+
+test.describe("section in the URL", () => {
+  test.use({ viewport: DESKTOP });
+
+  test("?section= opens that admin section, and switching tabs updates the URL", async ({ page }) => {
+    await page.goto("/admin?section=records");
+    await expect(page.getByRole("tab", { name: "רשומות" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("button", { name: "רשומה חדשה" })).toBeVisible();
+
+    await page.getByRole("tab", { name: "הכשרות" }).click();
+    await expect(page).toHaveURL(/[?&]section=tags\b/);
+    await page.reload();
+    await expect(page.getByRole("tab", { name: "הכשרות" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("button", { name: "הכשרה חדשה" })).toBeVisible();
+
+    await page.goto("/admin?section=nonsense");
+    await expect(page.getByRole("tab", { name: "משתמשים" })).toHaveAttribute("aria-selected", "true");
+  });
+});

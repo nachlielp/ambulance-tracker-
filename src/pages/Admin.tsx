@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useSearchParams } from "react-router-dom";
 import { useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
@@ -37,11 +38,18 @@ const SECTIONS: { value: Section; label: string }[] = [
 ];
 
 export function AdminPage() {
-  const [section, setSection] = React.useState<Section>("members");
+  // The section lives in the URL (?section=tags) so a reload or a link lands on it.
+  const [params, setParams] = useSearchParams();
+  const section = SECTIONS.find((s) => s.value === params.get("section"))?.value ?? "members";
   return (
     <div>
       <PageHeader kicker="למנהלי הצוות" title="ניהול" />
-      <Segmented value={section} onChange={setSection} options={SECTIONS} className="mb-5" />
+      <Segmented
+        value={section}
+        onChange={(s) => setParams(s === "members" ? {} : { section: s }, { replace: true })}
+        options={SECTIONS}
+        className="mb-5"
+      />
       {section === "members" && <MembersSection />}
       {section === "tags" && <TagsSection />}
       {section === "catalog" && <CatalogSection />}
