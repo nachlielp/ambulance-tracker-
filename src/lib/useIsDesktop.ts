@@ -18,5 +18,3 @@ export function useIsDesktop() {
   return React.useSyncExternalStore(subscribe, getSnapshot, () => false);
 }
 
-/** Non-hook read for event handlers. */
-export const readIsDesktop = getSnapshot;
