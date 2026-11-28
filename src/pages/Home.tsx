@@ -29,19 +29,33 @@ export function HomePage() {
 
   return (
     <div className="space-y-7">
-      <header>
-        <p className="kicker mb-1 text-brand">
-          {fmtWeekday(now)} · <span className="num">{fmtDate(now)}</span>
-        </p>
-        <h1 className="text-[26px] md:text-3xl">
-          {greeting(now)}, {firstName}
-        </h1>
+      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0">
+          <p className="kicker mb-1 text-brand">
+            {fmtWeekday(now)} · <span className="num">{fmtDate(now)}</span>
+          </p>
+          <h1 className="text-[26px] md:text-3xl">
+            {greeting(now)}, {firstName}
+          </h1>
+        </div>
+        <div className="min-w-0 md:text-end">
+          <p className="kicker mb-1.5 text-muted">ההכשרות שלי</p>
+          {myTags.length ? (
+            <div className="flex flex-wrap gap-1.5 md:justify-end">
+              {myTags.map((t) => (
+                <TagChip key={t._id} tag={t} />
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-muted">עדיין לא הוגדרו הכשרות.</p>
+          )}
+        </div>
       </header>
 
       <section className="card overflow-hidden">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-4 p-5">
           <div className="min-w-0 flex-1">
-            <p className="kicker text-muted">חוסרים פעילים באחריותך</p>
+            <p className="kicker text-muted">חוסרים פעילים בהרשאה שלך</p>
             <p className="mt-1 flex items-baseline gap-2">
               <span className="num text-5xl font-extrabold tracking-tight text-brand">{scopeCount}</span>
               <span className="text-sm font-semibold text-muted">
@@ -105,19 +119,6 @@ export function HomePage() {
               </div>
             </section>
           )}
-
-          <section>
-            <SectionTitle>ההכשרות שלי</SectionTitle>
-            {myTags.length ? (
-              <div className="flex flex-wrap gap-2">
-                {myTags.map((t) => (
-                  <TagChip key={t._id} tag={t} />
-                ))}
-              </div>
-            ) : (
-              <p className="text-sm text-muted">עדיין לא הוגדרו הכשרות.</p>
-            )}
-          </section>
 
           <section>
             <SectionTitle
