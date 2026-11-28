@@ -18,6 +18,8 @@ type Section = {
   warning: string;
   /** Whether the section has a search box to narrow the list. */
   search: boolean;
+  /** Rows without a tag-chip block are exactly 64px. */
+  rowHeight64: boolean;
 };
 
 const SECTIONS: Section[] = [
@@ -28,6 +30,7 @@ const SECTIONS: Section[] = [
     nameField: "שם מלא",
     warning: "גם תיק הכונן שלו והחוסרים הפעילים בו יימחקו.",
     search: true,
+    rowHeight64: false,
   },
   {
     tab: "הכשרות",
@@ -36,6 +39,7 @@ const SECTIONS: Section[] = [
     nameField: "שם",
     warning: "ההכשרה תוסר מכל המשתמשים והרשומות.",
     search: false,
+    rowHeight64: true,
   },
   {
     tab: "קטלוג",
@@ -45,6 +49,7 @@ const SECTIONS: Section[] = [
     nameField: "שם הפריט",
     warning: "חוסרים קיימים של הפריט יישארו ברשימות עם שמו.",
     search: true,
+    rowHeight64: true,
   },
   {
     tab: "רשומות",
@@ -53,6 +58,7 @@ const SECTIONS: Section[] = [
     nameField: "שם / מספר",
     warning: "גם החוסרים הפעילים ברשומה יימחקו.",
     search: true,
+    rowHeight64: false,
   },
 ];
 
@@ -72,7 +78,7 @@ for (const s of SECTIONS) {
     test.describe("desktop 1280px", () => {
       test.use({ viewport: DESKTOP });
 
-      test("each row shows edit and delete, labelled with the item, in a 64px row whose body opens nothing", async ({
+      test("each row shows edit and delete, labelled with the item, and the body opens nothing", async ({
         page,
         backend,
       }) => {
@@ -84,9 +90,13 @@ for (const s of SECTIONS) {
         await expect(deleteButton(page, name)).toBeVisible();
         await editButton(page, name).hover();
         await expect(page.getByRole("tooltip", { name: `עריכת ${name}` })).toBeVisible();
+        // Close it first. Playwright moves the pointer in one jump, so Radix would
+        // count it as still heading for the open tooltip and open no other one.
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("tooltip")).toHaveCount(0);
         await deleteButton(page, name).hover();
         await expect(page.getByRole("tooltip", { name: `מחיקת ${name}` })).toBeVisible();
-        expect((await row.boundingBox())!.height).toBe(64);
+        if (s.rowHeight64) expect((await row.boundingBox())!.height).toBe(64);
 
         await row.getByText(name, { exact: true }).click();
         await page.waitForTimeout(400);
