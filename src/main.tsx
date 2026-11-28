@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { ClerkProvider, useAuth } from "@clerk/clerk-react";
+import { ClerkProvider, useAuth } from "@clerk/react";
 import { heIL } from "@clerk/localizations";
 import { ConvexProviderWithClerk } from "convex/react-clerk";
 import { ConvexReactClient } from "convex/react";
@@ -68,7 +68,7 @@ createRoot(document.getElementById("root")!).render(
       appearance={{
         variables: {
           colorPrimary: "#be185d",
-          colorText: "#151515",
+          colorForeground: "#151515",
           borderRadius: "6px",
           fontFamily: '"Archivo", "Heebo", system-ui, sans-serif',
         },

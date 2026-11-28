@@ -1,6 +1,6 @@
 import * as React from "react";
 import { NavLink, Link } from "react-router-dom";
-import { UserButton } from "@clerk/clerk-react";
+import { UserButton } from "@clerk/react";
 import { cn } from "@/lib/utils";
 import { useData } from "@/lib/data";
 import { IconClock, IconHome, IconKey, IconList, IconShare } from "@/components/Icons";
