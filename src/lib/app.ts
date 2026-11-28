@@ -74,6 +74,9 @@ export function errorMessage(err: unknown) {
   return "משהו השתבש — נסו שוב";
 }
 
+/** The server's error for a shortage that's gone: a teammate deleted it meanwhile (convex/shortages.ts). */
+export const isShortageGone = (err: unknown) => err instanceof ConvexError && err.data === "החוסר כבר לא קיים";
+
 // ---- Dates (always Israel time, whatever the device says) -----------------
 
 const TZ = "Asia/Jerusalem";

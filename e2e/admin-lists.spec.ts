@@ -1,15 +1,16 @@
 /**
- * Desktop row actions on the other admin lists (#6): Members, Training tags,
- * Records. Same behaviour as the Catalog tracer in admin-catalog.spec.ts.
+ * Desktop row actions on every admin list (#4 Catalog, #6 Members, Training
+ * tags, Records): ✏️ and 🗑 on desktop rows, the type's delete warning, and
+ * tap-to-open on phones.
  */
 import type { Page } from "@playwright/test";
-import { DESKTOP, PHONE, expect, test, uniqueName } from "./fixtures";
+import { DESKTOP, PHONE, expect, test, uniqueName, type Backend } from "./fixtures";
 
 type Section = {
   /** Tab label on the admin page. */
   tab: string;
-  /** The `backend` fixture method that creates one. */
-  create: "createMember" | "createTag" | "createRecord";
+  /** Creates one through the `backend` fixture. */
+  create: (backend: Backend, name: string) => Promise<string>;
   /** Edit form title and its name field. */
   form: string;
   nameField: string;
@@ -22,7 +23,7 @@ type Section = {
 const SECTIONS: Section[] = [
   {
     tab: "משתמשים",
-    create: "createMember",
+    create: (b, name) => b.createMember({ name }),
     form: "עריכת משתמש",
     nameField: "שם מלא",
     warning: "גם תיק הכונן שלו והחוסרים הפעילים בו יימחקו.",
@@ -30,15 +31,24 @@ const SECTIONS: Section[] = [
   },
   {
     tab: "הכשרות",
-    create: "createTag",
+    create: (b, name) => b.createTag({ name }),
     form: "עריכת הכשרה",
     nameField: "שם",
     warning: "ההכשרה תוסר מכל המשתמשים והרשומות.",
     search: false,
   },
   {
+    tab: "קטלוג",
+    // A unit gives the row a meta line, which must still fit in 64px.
+    create: (b, name) => b.createCatalogItem({ name, unit: "יחידה" }),
+    form: "עריכת פריט",
+    nameField: "שם הפריט",
+    warning: "חוסרים קיימים של הפריט יישארו ברשימות עם שמו.",
+    search: true,
+  },
+  {
     tab: "רשומות",
-    create: "createRecord",
+    create: (b, name) => b.createRecord({ name }),
     form: "עריכת רשומה",
     nameField: "שם / מספר",
     warning: "גם החוסרים הפעילים ברשומה יימחקו.",
@@ -46,6 +56,7 @@ const SECTIONS: Section[] = [
   },
 ];
 
+/** Opens the section's tab and returns the row for `name` (filtered down when the section has a search). */
 async function openSection(page: Page, s: Section, name: string) {
   await page.goto("/admin");
   await page.getByRole("tab", { name: s.tab }).click();
@@ -61,15 +72,21 @@ for (const s of SECTIONS) {
     test.describe("desktop 1280px", () => {
       test.use({ viewport: DESKTOP });
 
-      test("each row shows edit and delete, labelled with the item, and the body opens nothing", async ({ page, backend }) => {
+      test("each row shows edit and delete, labelled with the item, in a 64px row whose body opens nothing", async ({
+        page,
+        backend,
+      }) => {
         const name = uniqueName("6");
-        await backend[s.create]({ name });
+        await s.create(backend, name);
         const row = await openSection(page, s, name);
 
         await expect(editButton(page, name)).toBeVisible();
         await expect(deleteButton(page, name)).toBeVisible();
+        await editButton(page, name).hover();
+        await expect(page.getByRole("tooltip", { name: `עריכת ${name}` })).toBeVisible();
         await deleteButton(page, name).hover();
         await expect(page.getByRole("tooltip", { name: `מחיקת ${name}` })).toBeVisible();
+        expect((await row.boundingBox())!.height).toBe(64);
 
         await row.getByText(name, { exact: true }).click();
         await page.waitForTimeout(400);
@@ -78,7 +95,7 @@ for (const s of SECTIONS) {
 
       test("✏️ opens the item's edit form", async ({ page, backend }) => {
         const name = uniqueName("6");
-        await backend[s.create]({ name });
+        await s.create(backend, name);
         await openSection(page, s, name);
 
         await editButton(page, name).click();
@@ -89,7 +106,7 @@ for (const s of SECTIONS) {
 
       test("🗑 asks with the type's warning, and confirming deletes the item", async ({ page, backend }) => {
         const name = uniqueName("6");
-        await backend[s.create]({ name });
+        await s.create(backend, name);
         const row = await openSection(page, s, name);
 
         await deleteButton(page, name).click();
@@ -97,15 +114,29 @@ for (const s of SECTIONS) {
         await expect(confirm).toContainText(s.warning);
         await confirm.getByRole("button", { name: "מחיקה" }).click();
 
+        // The success toast reads "✓ נמחק".
         await expect(page.getByText(/^✓?\s*נמחק$/)).toBeVisible();
         await expect(row).toHaveCount(0);
         await page.reload();
         await expect(await openSection(page, s, name)).toHaveCount(0);
       });
 
+      test("the edit form's delete asks with the same warning", async ({ page, backend }) => {
+        const name = uniqueName("6");
+        await s.create(backend, name);
+        await openSection(page, s, name);
+
+        await editButton(page, name).click();
+        await page.getByRole("dialog", { name: s.form }).getByRole("button", { name: "מחיקה" }).click();
+        const confirm = page.getByRole("dialog", { name: `למחוק את ${name}?` });
+        await expect(confirm).toContainText(s.warning);
+        await confirm.getByRole("button", { name: "ביטול" }).click();
+        await expect(confirm).toHaveCount(0);
+      });
+
       test("cancelling the delete keeps the item", async ({ page, backend }) => {
         const name = uniqueName("6");
-        await backend[s.create]({ name });
+        await s.create(backend, name);
         await openSection(page, s, name);
 
         await deleteButton(page, name).click();
@@ -123,7 +154,7 @@ for (const s of SECTIONS) {
 
       test("rows have no buttons, and tapping a row opens its form", async ({ page, backend }) => {
         const name = uniqueName("6");
-        await backend[s.create]({ name });
+        await s.create(backend, name);
         const row = await openSection(page, s, name);
 
         await expect(row).toHaveCount(1);
@@ -137,6 +168,28 @@ for (const s of SECTIONS) {
     });
   });
 }
+
+test("a mounted admin row switches behaviour when the window crosses 768px", async ({ page, backend }) => {
+  const catalog = SECTIONS.find((s) => s.tab === "קטלוג")!;
+  const name = uniqueName("4");
+  await catalog.create(backend, name);
+  await page.setViewportSize(DESKTOP);
+  const row = await openSection(page, catalog, name);
+  await expect(editButton(page, name)).toBeVisible();
+
+  await page.setViewportSize({ width: 767, height: 900 });
+  await expect(editButton(page, name)).toHaveCount(0);
+  await row.getByText(name, { exact: true }).click();
+  await expect(page.getByRole("dialog", { name: catalog.form })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await page.setViewportSize({ width: 768, height: 900 });
+  await expect(editButton(page, name)).toBeVisible();
+  await row.getByText(name, { exact: true }).click();
+  await page.waitForTimeout(400);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
 
 test.describe("section in the URL", () => {
   test.use({ viewport: DESKTOP });

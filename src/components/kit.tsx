@@ -12,6 +12,7 @@
  */
 import * as React from "react";
 import { Link } from "react-router-dom";
+import { Slot } from "@radix-ui/react-slot";
 import { cn } from "@/lib/utils";
 import { useIsDesktop } from "@/lib/useIsDesktop";
 import { Switch } from "@/components/ui/switch";
@@ -142,6 +143,37 @@ export function ListRow(props: ListRowProps) {
 }
 
 /**
+ * Names an icon-only button: `label` becomes the child's accessible name and,
+ * unless `tooltip` is false, its hover tooltip. The one place that pairs them.
+ */
+export function IconLabel({
+  label,
+  tooltip = true,
+  children,
+}: {
+  label: string;
+  tooltip?: boolean;
+  children: React.ReactElement;
+}) {
+  if (!tooltip) return <Slot aria-label={label}>{children}</Slot>;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild aria-label={label}>
+        {children}
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+const ROW_ACTION_TONE = {
+  neutral: "text-muted",
+  /** Green, for a positive action such as ✓ done. */
+  success: "text-success",
+  danger: "btn-ghost-danger",
+} as const;
+
+/**
  * Icon-only row button (desktop row actions). `label` is the accessible name
  * and the tooltip, and should name the item: "עריכת מסכת חמצן".
  */
@@ -149,36 +181,29 @@ export function RowAction({
   label,
   onClick,
   disabled,
-  danger,
-  success,
+  tone = "neutral",
   children,
 }: {
   label: string;
   onClick: () => void;
   disabled?: boolean;
-  danger?: boolean;
-  /** Green, for a positive action such as ✓ done. */
-  success?: boolean;
+  tone?: keyof typeof ROW_ACTION_TONE;
   children: React.ReactNode;
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          aria-label={label}
-          onClick={onClick}
-          disabled={disabled}
-          className={cn(
-            "btn-ghost h-10 w-10 shrink-0 cursor-pointer p-0 text-lg disabled:cursor-default disabled:opacity-50",
-            danger ? "btn-ghost-danger" : success ? "text-success" : "text-muted",
-          )}
-        >
-          {children}
-        </button>
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
+    <IconLabel label={label}>
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={disabled}
+        className={cn(
+          "btn-ghost h-10 w-10 shrink-0 cursor-pointer p-0 text-lg disabled:cursor-default disabled:opacity-50",
+          ROW_ACTION_TONE[tone],
+        )}
+      >
+        {children}
+      </button>
+    </IconLabel>
   );
 }
 

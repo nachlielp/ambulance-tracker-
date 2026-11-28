@@ -1,7 +1,9 @@
 import { test as base, expect, type Page } from "@playwright/test";
 import { setupClerkTestingToken } from "@clerk/testing/playwright";
 import { ConvexHttpClient } from "convex/browser";
-import { anyApi } from "convex/server";
+import { anyApi, type FunctionReference } from "convex/server";
+
+type Mutation = FunctionReference<"mutation">;
 
 /** Unique fixture name, so parallel worktrees sharing the dev database never collide. */
 export const uniqueName = (ticket: string) => `e2e-${ticket}-${Math.random().toString(36).slice(2, 8)}`;
@@ -14,63 +16,63 @@ export const PHONE = { width: 375, height: 812 };
  * account and deletes whatever is left when the test ends, pass or fail.
  * Assertions still go through the UI.
  */
-class Backend {
+export class Backend {
   private cleanups: (() => Promise<unknown>)[] = [];
   constructor(private page: Page) {}
 
+  private cached?: { client: ConvexHttpClient; at: number };
+
   private async client() {
+    // Clerk's Convex tokens live 60s; one is reused for 30s, so a call takes one round trip.
+    if (this.cached && Date.now() - this.cached.at < 30_000) return this.cached.client;
     if (!this.page.url().startsWith("http")) await this.page.goto("/");
     await this.page.waitForFunction(() => window.Clerk?.session);
     const token = await this.page.evaluate(() => window.Clerk.session!.getToken({ template: "convex" }));
     const client = new ConvexHttpClient(process.env.VITE_CONVEX_URL!);
     client.setAuth(token!);
+    this.cached = { client, at: Date.now() };
     return client;
   }
 
-  async createCatalogItem(fields: { name: string; category?: "bls" | "als"; unit?: string; note?: string }) {
-    const id: string = await (await this.client()).mutation(anyApi.admin.saveCatalogItem, {
-      category: "bls",
-      unit: "",
-      note: "",
-      ...fields,
-    });
-    // deleteCatalogItem is a no-op when the test already deleted it.
-    this.cleanups.push(async () => (await this.client()).mutation(anyApi.admin.deleteCatalogItem, { id }));
+  /** Saves a row through `save`, and deletes it with `remove` when the test ends. */
+  private async create(save: Mutation, args: Record<string, unknown>, remove: Mutation) {
+    const id: string = await (await this.client()).mutation(save, args);
+    // The delete mutations are no-ops when the test already deleted the row.
+    this.cleanups.push(async () => (await this.client()).mutation(remove, { id }));
     return id;
   }
 
-  async createMember(fields: { name: string; email?: string; tag_ids?: string[] }) {
-    const id: string = await (await this.client()).mutation(anyApi.admin.saveMember, {
-      email: `${fields.name}@e2e.invalid`,
-      tag_ids: [],
-      ...fields,
-    });
-    this.cleanups.push(async () => (await this.client()).mutation(anyApi.admin.deleteMember, { id }));
-    return id;
+  createCatalogItem(fields: { name: string; category?: "bls" | "als"; unit?: string; note?: string }) {
+    return this.create(
+      anyApi.admin.saveCatalogItem,
+      { category: "bls", unit: "", note: "", ...fields },
+      anyApi.admin.deleteCatalogItem,
+    );
   }
 
-  async createTag(fields: { name: string; color?: string; is_admin?: boolean; is_driver?: boolean }) {
-    const id: string = await (await this.client()).mutation(anyApi.admin.saveTag, {
-      color: "sky",
-      is_admin: false,
-      is_driver: false,
-      ...fields,
-    });
-    this.cleanups.push(async () => (await this.client()).mutation(anyApi.admin.deleteTag, { id }));
-    return id;
+  createMember(fields: { name: string; email?: string; tag_ids?: string[] }) {
+    return this.create(
+      anyApi.admin.saveMember,
+      { email: `${fields.name}@e2e.invalid`, tag_ids: [], ...fields },
+      anyApi.admin.deleteMember,
+    );
   }
 
-  async createRecord(fields: { name: string; kind?: "ambulance" | "als"; station?: string }) {
-    const id: string = await (await this.client()).mutation(anyApi.admin.saveRecord, {
-      kind: "ambulance",
-      station: "",
-      tag_ids: [],
-      note: "",
-      ...fields,
-    });
-    // deleteRecord also deletes the record's active shortages.
-    this.cleanups.push(async () => (await this.client()).mutation(anyApi.admin.deleteRecord, { id }));
-    return id;
+  createTag(fields: { name: string; color?: string; is_admin?: boolean; is_driver?: boolean }) {
+    return this.create(
+      anyApi.admin.saveTag,
+      { color: "sky", is_admin: false, is_driver: false, ...fields },
+      anyApi.admin.deleteTag,
+    );
+  }
+
+  /** deleteRecord also deletes the record's active shortages. */
+  createRecord(fields: { name: string; kind?: "ambulance" | "als"; station?: string }) {
+    return this.create(
+      anyApi.admin.saveRecord,
+      { kind: "ambulance", station: "", tag_ids: [], note: "", ...fields },
+      anyApi.admin.deleteRecord,
+    );
   }
 
   /**
@@ -95,6 +97,11 @@ class Backend {
   /** A teammate's quantity change, made outside the page under test. */
   async setShortageQuantity(id: string, quantity: number) {
     await (await this.client()).mutation(anyApi.shortages.setQuantity, { id, quantity, mode: "set" });
+  }
+
+  /** A teammate deleting the shortage, outside the page under test. */
+  async removeShortage(id: string) {
+    await (await this.client()).mutation(anyApi.shortages.remove, { id });
   }
 
   /** The signed-in account's data snapshot, as the app sees it. */

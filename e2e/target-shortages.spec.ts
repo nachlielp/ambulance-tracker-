@@ -30,9 +30,9 @@ const doneButton = (page: Page, name: string) => page.getByRole("button", { name
 const deleteButton = (page: Page, name: string) => page.getByRole("button", { name: `מחיקת ${name}` });
 
 /**
- * Waits out the 1s save pause, then reloads: the row's field shows what the
- * database holds. (A reload inside the pause would drop the pending value: it
- * never reaches React's unmount.)
+ * Waits out the 1s save pause, so the save went out on its own, then reloads:
+ * the row's field shows what the database holds. (A reload inside the pause
+ * is covered separately, by the `pagehide` save.)
  */
 async function expectSavedQuantity(page: Page, name: string, value: string) {
   await page.waitForTimeout(1_500);
@@ -164,6 +164,63 @@ test.describe("desktop 1280px", () => {
     await expect(entries).toContainText("2 ← 3");
   });
 
+  test("a change still inside the pause is saved when the tab reloads", async ({ page, backend }) => {
+    const { recordId, itemName } = await backend.createRecordWithShortage("5", { quantity: 2 });
+    await openTarget(page, recordId, itemName);
+
+    await plusButton(page, itemName).click();
+    await page.reload();
+    await expect(quantityField(page, itemName)).toHaveValue("3");
+  });
+
+  test("a pending change to a shortage a teammate deleted is dropped without an error", async ({
+    page,
+    backend,
+  }) => {
+    const { recordId, itemName, shortageId } = await backend.createRecordWithShortage("5", { quantity: 2 });
+    const row = await openTarget(page, recordId, itemName);
+
+    // Watch from before the delete: a toast would only show for a few seconds.
+    const errorShown = page
+      .getByText("החוסר כבר לא קיים")
+      .waitFor({ timeout: 4_000 })
+      .then(() => true, () => false);
+    await backend.snapshot(); // warms the fixture's client, so the delete is one round trip
+    const clicked = Date.now();
+    await plusButton(page, itemName).click();
+    await backend.removeShortage(shortageId);
+    expect(Date.now() - clicked, "the delete must land inside the 1s save pause").toBeLessThan(900);
+    await expect(row).toHaveCount(0);
+    await page.getByRole("link", { name: "היסטוריה" }).first().click();
+    expect(await errorShown).toBe(false);
+  });
+
+  test("clearing the typed field saves nothing, and leaving it shows the quantity again", async ({
+    page,
+    backend,
+  }) => {
+    const { recordId, itemName } = await backend.createRecordWithShortage("5", { quantity: 3 });
+    await openTarget(page, recordId, itemName);
+
+    await quantityField(page, itemName).fill("");
+    await expect(quantityField(page, itemName)).toHaveValue("");
+    await page.waitForTimeout(1_500);
+    await expect(quantityField(page, itemName)).toHaveValue("");
+    await quantityField(page, itemName).blur();
+    await expect(quantityField(page, itemName)).toHaveValue("3");
+    await page.reload();
+    await expect(quantityField(page, itemName)).toHaveValue("3");
+    await expect(await quantityHistory(page, itemName)).toHaveCount(0);
+  });
+
+  test("opening Add shortage with a mouse focuses the search", async ({ page, backend }) => {
+    const { recordId, itemName } = await backend.createRecordWithShortage("5");
+    await openTarget(page, recordId, itemName);
+
+    await page.getByRole("button", { name: "הוספת חוסר" }).click();
+    await expect(page.getByRole("searchbox", { name: "חיפוש פריט" })).toBeFocused();
+  });
+
   test("a target the viewer can't edit has no row buttons", async ({ page, backend }) => {
     const kit = await backend.readOnlyKitWithShortage();
     test.skip(!kit, "no other member's driver kit with shortages on the dev deployment");
@@ -216,6 +273,23 @@ test.describe("phone 375px", () => {
     const row = await openTarget(page, kit!.id, kit!.itemName);
 
     await expect(row.getByRole("button")).toHaveCount(0);
+  });
+});
+
+test.describe("tablet 1024px with touch", () => {
+  test.use({ viewport: { width: 1024, height: 768 }, isMobile: true, hasTouch: true });
+
+  test("rows get the desktop buttons, and Add shortage doesn't pop up the keyboard", async ({ page, backend }) => {
+    const { recordId, itemName } = await backend.createRecordWithShortage("5");
+    await openTarget(page, recordId, itemName);
+
+    await expect(plusButton(page, itemName)).toBeVisible();
+    await expect(deleteButton(page, itemName)).toBeVisible();
+    await page.getByRole("button", { name: "הוספת חוסר" }).tap();
+    const search = page.getByRole("searchbox", { name: "חיפוש פריט" });
+    await expect(search).toBeVisible();
+    await page.waitForTimeout(400);
+    await expect(search).not.toBeFocused();
   });
 });
 

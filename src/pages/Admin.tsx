@@ -1,6 +1,7 @@
 import * as React from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation } from "convex/react";
+import type { FunctionArgs } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
@@ -87,21 +88,28 @@ function SectionBar({ count, noun, onAdd, addLabel }: { count: number; noun: str
   );
 }
 
-/** What else goes when an item is deleted. Shown in the confirm, from the row or the form. */
-const DELETE_WARNING = {
-  member: "גם תיק הכונן שלו והחוסרים הפעילים בו יימחקו.",
-  tag: "ההכשרה תוסר מכל המשתמשים והרשומות.",
-  catalog: "חוסרים קיימים של הפריט יישארו ברשימות עם שמו.",
-  record: "גם החוסרים הפעילים ברשומה יימחקו.",
+/**
+ * How each admin type is deleted, and what else goes with it. The warning
+ * shows in the confirm, from the row or the form.
+ */
+const DELETE = {
+  member: { mutation: api.admin.deleteMember, warning: "גם תיק הכונן שלו והחוסרים הפעילים בו יימחקו." },
+  tag: { mutation: api.admin.deleteTag, warning: "ההכשרה תוסר מכל המשתמשים והרשומות." },
+  catalog: { mutation: api.admin.deleteCatalogItem, warning: "חוסרים קיימים של הפריט יישארו ברשימות עם שמו." },
+  record: { mutation: api.admin.deleteRecord, warning: "גם החוסרים הפעילים ברשומה יימחקו." },
 } as const;
+type Kind = keyof typeof DELETE;
+type DeleteId<K extends Kind> = FunctionArgs<(typeof DELETE)[K]["mutation"]>["id"];
 
 /**
- * Save / confirm-then-delete plumbing with result toasts. The one copy used by
- * every admin form sheet and by the desktop row buttons.
+ * Save / confirm-then-delete plumbing with result toasts for one admin type.
+ * The one copy used by its section's desktop row buttons and by its form sheet.
  */
-function useAdminActions() {
+function useAdminActions<K extends Kind>(kind: K) {
   const { toast } = useToast();
   const confirm = useConfirm();
+  // TypeScript can't narrow the mutation's args through the generic `kind`.
+  const del = useMutation(DELETE[kind].mutation) as (args: { id: DeleteId<K> }) => Promise<null>;
   const [busy, setBusy] = React.useState(false);
   const run = async (fn: () => Promise<unknown>, done: string, close?: () => void) => {
     setBusy(true);
@@ -115,20 +123,16 @@ function useAdminActions() {
       setBusy(false);
     }
   };
-  const remove = async (
-    what: string,
-    description: string,
-    fn: () => Promise<unknown>,
-    close?: () => void,
-  ) => {
+  /** Asks with the type's warning, then deletes `item`. */
+  const remove = async (item: { _id: DeleteId<K>; name: string }, close?: () => void) => {
     const ok = await confirm({
-      title: `למחוק את ${what}?`,
-      description,
+      title: `למחוק את ${item.name}?`,
+      description: DELETE[kind].warning,
       confirmText: "מחיקה",
       cancelText: "ביטול",
       variant: "danger",
     });
-    if (ok) await run(fn, "נמחק", close);
+    if (ok) await run(() => del({ id: item._id }), "נמחק", close);
   };
   return { busy, run, remove };
 }
@@ -150,7 +154,7 @@ function AdminRowActions({
       <RowAction label={`עריכת ${name}`} onClick={onEdit}>
         <IconPencil />
       </RowAction>
-      <RowAction label={`מחיקת ${name}`} onClick={onDelete} disabled={busy} danger>
+      <RowAction label={`מחיקת ${name}`} onClick={onDelete} disabled={busy} tone="danger">
         <IconTrash />
       </RowAction>
     </>
@@ -189,8 +193,7 @@ function MembersSection() {
   const { members, tags } = useData();
   const [editing, setEditing] = React.useState<Member | "new" | null>(null);
   const [q, setQ] = React.useState("");
-  const del = useMutation(api.admin.deleteMember);
-  const { busy, remove } = useAdminActions();
+  const { busy, remove } = useAdminActions("member");
   const list = members.filter((m) => !q || normalize(`${m.name} ${m.email}`).includes(normalize(q)));
   const tagById = new Map(tags.map((t) => [t._id as string, t]));
 
@@ -216,7 +219,7 @@ function MembersSection() {
                   name={m.name}
                   busy={busy}
                   onEdit={() => setEditing(m)}
-                  onDelete={() => remove(m.name, DELETE_WARNING.member, () => del({ id: m._id }))}
+                  onDelete={() => remove(m)}
                 />
               }
             />
@@ -232,8 +235,7 @@ function MembersSection() {
 
 function MemberSheet({ member, tags, onClose }: { member: Member | "new" | null; tags: Tag[]; onClose: () => void }) {
   const save = useMutation(api.admin.saveMember);
-  const del = useMutation(api.admin.deleteMember);
-  const { busy, run, remove } = useAdminActions();
+  const { busy, run, remove } = useAdminActions("member");
   const existing = member && member !== "new" ? member : null;
   const [name, setName] = React.useState("");
   const [email, setEmail] = React.useState("");
@@ -257,8 +259,7 @@ function MemberSheet({ member, tags, onClose }: { member: Member | "new" | null;
           busy={busy}
           onDelete={
             existing
-              ? () =>
-                  remove(existing.name, DELETE_WARNING.member, () => del({ id: existing._id }), onClose)
+              ? () => remove(existing, onClose)
               : undefined
           }
         />
@@ -305,8 +306,7 @@ function MemberSheet({ member, tags, onClose }: { member: Member | "new" | null;
 function TagsSection() {
   const { tags, members } = useData();
   const [editing, setEditing] = React.useState<Tag | "new" | null>(null);
-  const del = useMutation(api.admin.deleteTag);
-  const { busy, remove } = useAdminActions();
+  const { busy, remove } = useAdminActions("tag");
   return (
     <section>
       <SectionBar count={tags.length} noun="הכשרות" addLabel="הכשרה חדשה" onAdd={() => setEditing("new")} />
@@ -336,7 +336,7 @@ function TagsSection() {
                   name={t.name}
                   busy={busy}
                   onEdit={() => setEditing(t)}
-                  onDelete={() => remove(t.name, DELETE_WARNING.tag, () => del({ id: t._id }))}
+                  onDelete={() => remove(t)}
                 />
               }
             />
@@ -352,8 +352,7 @@ function TagsSection() {
 
 function TagSheet({ tag, onClose }: { tag: Tag | "new" | null; onClose: () => void }) {
   const save = useMutation(api.admin.saveTag);
-  const del = useMutation(api.admin.deleteTag);
-  const { busy, run, remove } = useAdminActions();
+  const { busy, run, remove } = useAdminActions("tag");
   const existing = tag && tag !== "new" ? tag : null;
   const [name, setName] = React.useState("");
   const [color, setColor] = React.useState<TagColor>("berry");
@@ -379,7 +378,7 @@ function TagSheet({ tag, onClose }: { tag: Tag | "new" | null; onClose: () => vo
           busy={busy}
           onDelete={
             existing
-              ? () => remove(existing.name, DELETE_WARNING.tag, () => del({ id: existing._id }), onClose)
+              ? () => remove(existing, onClose)
               : undefined
           }
         />
@@ -446,8 +445,7 @@ function CatalogSection() {
   const [category, setCategory] = React.useState<"bls" | "als">("bls");
   const [q, setQ] = React.useState("");
   const [editing, setEditing] = React.useState<CatalogItem | "new" | null>(null);
-  const del = useMutation(api.admin.deleteCatalogItem);
-  const { busy, remove } = useAdminActions();
+  const { busy, remove } = useAdminActions("catalog");
   const inCat = catalog.filter((c) => c.category === category);
   const list = inCat.filter((c) => !q || normalize(`${c.name} ${c.note}`).includes(normalize(q)));
 
@@ -478,7 +476,7 @@ function CatalogSection() {
                   name={c.name}
                   busy={busy}
                   onEdit={() => setEditing(c)}
-                  onDelete={() => remove(c.name, DELETE_WARNING.catalog, () => del({ id: c._id }))}
+                  onDelete={() => remove(c)}
                 />
               }
             />
@@ -502,8 +500,7 @@ function CatalogSheet({
   onClose: () => void;
 }) {
   const save = useMutation(api.admin.saveCatalogItem);
-  const del = useMutation(api.admin.deleteCatalogItem);
-  const { busy, run, remove } = useAdminActions();
+  const { busy, run, remove } = useAdminActions("catalog");
   const existing = item && item !== "new" ? item : null;
   const [name, setName] = React.useState("");
   const [category, setCategory] = React.useState<"bls" | "als">("bls");
@@ -528,8 +525,7 @@ function CatalogSheet({
           busy={busy}
           onDelete={
             existing
-              ? () =>
-                  remove(existing.name, DELETE_WARNING.catalog, () => del({ id: existing._id }), onClose)
+              ? () => remove(existing, onClose)
               : undefined
           }
         />
@@ -579,8 +575,7 @@ function RecordsSection() {
   const { records, tags, targetById } = useData();
   const [editing, setEditing] = React.useState<RecordDoc | "new" | null>(null);
   const [q, setQ] = React.useState("");
-  const del = useMutation(api.admin.deleteRecord);
-  const { busy, remove } = useAdminActions();
+  const { busy, remove } = useAdminActions("record");
   const tagById = new Map(tags.map((t) => [t._id as string, t]));
   const list = [...records]
     .filter((r) => !q || normalize(`${r.name} ${r.station}`).includes(normalize(q)))
@@ -607,7 +602,7 @@ function RecordsSection() {
                   name={r.name}
                   busy={busy}
                   onEdit={() => setEditing(r)}
-                  onDelete={() => remove(r.name, DELETE_WARNING.record, () => del({ id: r._id }))}
+                  onDelete={() => remove(r)}
                 />
               }
             />
@@ -623,8 +618,7 @@ function RecordsSection() {
 
 function RecordSheet({ record, tags, onClose }: { record: RecordDoc | "new" | null; tags: Tag[]; onClose: () => void }) {
   const save = useMutation(api.admin.saveRecord);
-  const del = useMutation(api.admin.deleteRecord);
-  const { busy, run, remove } = useAdminActions();
+  const { busy, run, remove } = useAdminActions("record");
   const existing = record && record !== "new" ? record : null;
   const [name, setName] = React.useState("");
   const [kind, setKind] = React.useState<"ambulance" | "als">("ambulance");
@@ -652,7 +646,7 @@ function RecordSheet({ record, tags, onClose }: { record: RecordDoc | "new" | nu
           busy={busy}
           onDelete={
             existing
-              ? () => remove(existing.name, DELETE_WARNING.record, () => del({ id: existing._id }), onClose)
+              ? () => remove(existing, onClose)
               : undefined
           }
         />

@@ -16,7 +16,7 @@ set -a; source ~/.claude/test-accounts.env; set +a        # CLAUDE_TEST_ACCOUNT_
   and stops it at the end, or reuses a server already on that port.
 - `CHROMIUM_PATH` points at a specific browser binary. By default
   `@playwright/test` (pinned 1.65.1) uses the cached Chromium build 1255.
-- One spec: `npm run e2e -- e2e/admin-catalog.spec.ts`; one test: add `-g "<title>"`.
+- One spec: `npm run e2e -- e2e/admin-lists.spec.ts`; one test: add `-g "<title>"`.
 
 ## How it signs in
 

@@ -19,4 +19,4 @@ export function useIsDesktop() {
 }
 
 /** Non-hook read for event handlers. */
-export const isDesktop = getSnapshot;
+export const readIsDesktop = getSnapshot;
